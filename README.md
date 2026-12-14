@@ -1,6 +1,6 @@
 # Concordance
 
-A search engine over English Wikipedia, written in Go with a little Python. It ranks results by keyword match (BM25) and by meaning (vector embeddings), then blends the two. Every core piece, from the wikitext cleaner to the inverted index and the HNSW vector index, is written from scratch. The full spec is in [docs/SPEC.md](docs/SPEC.md); the day-by-day plan is in [docs/ROADMAP.md](docs/ROADMAP.md).
+A search engine over English Wikipedia, written in Go with a little Python. It ranks results by keyword match (BM25) and by meaning (vector embeddings), then blends the two. Every core piece, from the wikitext cleaner to the inverted index and the HNSW vector index, is written from scratch. The full spec is in [docs/SPEC.md](docs/SPEC.md); the step-by-step plan is in [docs/ROADMAP.md](docs/ROADMAP.md).
 
 ## What works today
 

@@ -1,6 +1,6 @@
 # Concordance spec
 
-Copied from Issa's "Build specs for four resume projects" doc (2026-12-14).
+Copied from Issa's "Build specs for four resume projects" doc.
 
 ## Search engine over English Wikipedia (Go, plus a little Python)
 
