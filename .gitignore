@@ -1,0 +1,6 @@
+/bin/
+*.test
+*.out
+/data/
+/indexes/
+__pycache__/

@@ -1,0 +1,44 @@
+<mediawiki xmlns="http://www.mediawiki.org/xml/export-0.11/" version="0.11" xml:lang="en">
+  <siteinfo>
+    <sitename>Wikipedia</sitename>
+    <dbname>simplewiki</dbname>
+  </siteinfo>
+  <page>
+    <title>April</title>
+    <ns>0</ns>
+    <id>1</id>
+    <revision>
+      <id>100</id>
+      <contributor><username>Example</username><id>5</id></contributor>
+      <text bytes="64" xml:space="preserve">'''April''' is the fourth [[month]] of the year &amp; has 30 days.</text>
+    </revision>
+  </page>
+  <page>
+    <title>Talk:April</title>
+    <ns>1</ns>
+    <id>2</id>
+    <revision>
+      <id>101</id>
+      <text bytes="10" xml:space="preserve">Discussion</text>
+    </revision>
+  </page>
+  <page>
+    <title>Apr</title>
+    <ns>0</ns>
+    <id>3</id>
+    <redirect title="April" />
+    <revision>
+      <id>102</id>
+      <text bytes="17" xml:space="preserve">#REDIRECT [[April]]</text>
+    </revision>
+  </page>
+  <page>
+    <title>Mathematics</title>
+    <ns>0</ns>
+    <id>4</id>
+    <revision>
+      <id>103</id>
+      <text bytes="40" xml:space="preserve">'''Mathematics''' is the study of numbers.</text>
+    </revision>
+  </page>
+</mediawiki>
