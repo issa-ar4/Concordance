@@ -6,7 +6,9 @@ A search engine over English Wikipedia, written in Go with a little Python. It r
 
 - `ingest/`: a streaming reader for MediaWiki XML dumps, plain or `.bz2`. It hands over one page at a time, so memory stays flat on a dump of any size, and `ReadArticles` skips redirects and non-article namespaces. Tested on a small fixture in the dump's format; an integration test on a real Simple English Wikipedia sample comes with the download script.
 
-Wikitext cleaning, the index, search and serving are not written yet.
+- `ingest.Clean`: turns wikitext into plain text for indexing. It drops templates, references, tables, comments, files and categories, keeps the visible text of links, strips formatting, and skips end sections such as References and External links.
+
+The index, search and serving are not written yet.
 
 ## Running the tests
 

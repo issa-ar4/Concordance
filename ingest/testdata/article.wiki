@@ -1,0 +1,40 @@
+{{Short description|Fourth month of the year}}
+{{Infobox month
+| name    = April
+| days    = 30
+| season  = {{nowrap|Spring (north)}}
+}}
+[[File:Cherry blossoms.jpg|thumb|right|[[Cherry blossom]]s in April]]
+'''April''' is the fourth [[month]] of the [[year]] in the [[Gregorian calendar]].<ref>{{cite web |url=https://example.org/calendar |title=Calendar}}</ref> It has 30 days.
+
+The name may come from the [[Latin]] word ''aperire'', "to open".<ref name="etym" /> <!-- etymology is disputed -->
+
+== Events ==
+* [[Easter]] often falls in April.
+* [[Earth Day]] is on April 22.
+
+== Seasons ==
+In the [[Northern Hemisphere]], April is in [[spring (season)|spring]].
+
+{| class="wikitable"
+|-
+! Hemisphere !! Season
+|-
+| North || Spring
+|-
+| South || Autumn
+|}
+
+== Related pages ==
+* [[March]]
+* [[May]]
+
+== References ==
+{{reflist}}
+
+== Other websites ==
+* [https://www.timeanddate.com/calendar/ timeanddate.com calendar]
+
+{{Months}}
+[[Category:Months]]
+[[fr:Avril]]
