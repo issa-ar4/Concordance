@@ -27,3 +27,12 @@ Wikitext is not a regular language: templates nest inside templates, links nest 
 **End sections are skipped.** References, External links, See also and similar sections are lists of titles and URLs. Indexing them would make an article match words it is not about. Simple English Wikipedia calls its external links section "Other websites", so that name is on the list too. A skipped section ends at the next heading of the same or a higher level, so a later real section still gets indexed.
 
 **Link text, not link targets.** `[[Northern Hemisphere|the north]]` becomes "the north", which is what the reader sees. Link trails work for free: `[[bus]]es` becomes "buses". Category, file and interlanguage links show no text in the article, so they disappear.
+
+## Records (`ingest/record.go`)
+
+A disambiguation page is a list of links to other articles, and indexing it would put a page with no content of its own near the top of many searches. `IsDisambiguation` catches them by the templates editors put on them (`{{disambiguation}}`, `{{disambig}}`, `{{dab}}`, `{{hndis}}`, `{{geodis}}` and a few others, in any letter case) and by titles ending in "(disambiguation)". The template must close or take parameters right after its name, so `{{Disambiguation needed}}`, which marks an ambiguous link inside a normal article, doesn't count.
+
+Each kept article becomes a record with the page ID as `doc_id`, the title, a URL and the cleaned text. URLs follow MediaWiki: spaces become underscores and the rest is percent-encoded, so "AC/DC" becomes `AC%2FDC`. Pages whose text is empty after cleaning, usually stubs that hold only templates, are dropped and counted.
+
+`concordance ingest` writes records as JSON lines, one article per line, through a 1 MB buffer. JSON lines can be streamed by the indexer later without loading the file, and they are easy to inspect with standard tools. The run ends with a one-line count of kept and skipped pages.
+

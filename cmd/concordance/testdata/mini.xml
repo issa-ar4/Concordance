@@ -1,0 +1,84 @@
+<mediawiki xmlns="http://www.mediawiki.org/xml/export-0.11/" version="0.11" xml:lang="en">
+  <siteinfo>
+    <sitename>Wikipedia</sitename>
+    <dbname>simplewiki</dbname>
+  </siteinfo>
+  <page>
+    <title>April</title>
+    <ns>0</ns>
+    <id>1</id>
+    <revision>
+      <id>100</id>
+      <text bytes="300" xml:space="preserve">{{Infobox month|name=April}}
+'''April''' is the fourth [[month]] of the year in the [[Gregorian calendar]].&lt;ref&gt;{{cite web|title=Months}}&lt;/ref&gt; It has 30 days.
+
+== Events ==
+* [[Easter]] often falls in April.
+
+== References ==
+{{reflist}}
+[[Category:Months]]</text>
+    </revision>
+  </page>
+  <page>
+    <title>Talk:April</title>
+    <ns>1</ns>
+    <id>2</id>
+    <revision>
+      <id>101</id>
+      <text bytes="10" xml:space="preserve">Discussion</text>
+    </revision>
+  </page>
+  <page>
+    <title>Apr</title>
+    <ns>0</ns>
+    <id>3</id>
+    <redirect title="April" />
+    <revision>
+      <id>102</id>
+      <text bytes="20" xml:space="preserve">#REDIRECT [[April]]</text>
+    </revision>
+  </page>
+  <page>
+    <title>Mercury</title>
+    <ns>0</ns>
+    <id>4</id>
+    <revision>
+      <id>103</id>
+      <text bytes="80" xml:space="preserve">'''Mercury''' can mean:
+* [[Mercury (planet)]], the planet closest to the Sun
+* [[Mercury (element)]], a metal
+{{disambiguation}}</text>
+    </revision>
+  </page>
+  <page>
+    <title>Mercury (planet)</title>
+    <ns>0</ns>
+    <id>5</id>
+    <revision>
+      <id>104</id>
+      <text bytes="120" xml:space="preserve">'''Mercury''' is the smallest [[planet]] in the [[Solar System]] and the closest to the [[Sun]].
+{| class="wikitable"
+| Moons || 0
+|}</text>
+    </revision>
+  </page>
+  <page>
+    <title>Empty stub</title>
+    <ns>0</ns>
+    <id>6</id>
+    <revision>
+      <id>105</id>
+      <text bytes="10" xml:space="preserve">{{stub}}</text>
+    </revision>
+  </page>
+  <page>
+    <title>AC/DC</title>
+    <ns>0</ns>
+    <id>7</id>
+    <revision>
+      <id>106</id>
+      <text bytes="60" xml:space="preserve">'''AC/DC''' is a [[rock music|rock]] band from [[Australia]].</text>
+    </revision>
+  </page>
+</mediawiki>

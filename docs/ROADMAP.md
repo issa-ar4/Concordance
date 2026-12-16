@@ -6,7 +6,7 @@ Milestones from docs/SPEC.md split into 26 steps, each sized for one run. A run 
 
 - [x] Step 1 · M1 · Go module, CI (lint + tests), README, design notes, and the streaming bz2 + XML page reader with namespace and redirect filtering
 - [x] Step 2 · M1 · Wikitext cleaner: templates, references, tables, links and markup
-- [ ] Step 3 · M1 · Disambiguation skip, (docID, title, url, text) records, `concordance ingest` CLI, Simple English download script; integration test
+- [x] Step 3 · M1 · Disambiguation skip, (docID, title, url, text) records, `concordance ingest` CLI, Simple English download script; integration test
 - [ ] Step 4 · M2 · Tokenizer (Unicode normalization, lowercasing, splitting) and stopword list
 - [ ] Step 5 · M2 · Hand-written Porter stemmer tested against the reference word list
 - [ ] Step 6 · M3 · In-memory inverted index builder, term dictionary, delta + varint postings encode/decode

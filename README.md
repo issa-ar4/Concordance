@@ -4,11 +4,26 @@ A search engine over English Wikipedia, written in Go with a little Python. It r
 
 ## What works today
 
-- `ingest/`: a streaming reader for MediaWiki XML dumps, plain or `.bz2`. It hands over one page at a time, so memory stays flat on a dump of any size, and `ReadArticles` skips redirects and non-article namespaces. Tested on a small fixture in the dump's format; an integration test on a real Simple English Wikipedia sample comes with the download script.
+- `ingest/`: a streaming reader for MediaWiki XML dumps, plain or `.bz2`. It hands over one page at a time, so memory stays flat on a dump of any size, and `ReadArticles` skips redirects and non-article namespaces. Tested on small fixtures in the dump's format.
 
 - `ingest.Clean`: turns wikitext into plain text for indexing. It drops templates, references, tables, comments, files and categories, keeps the visible text of links, strips formatting, and skips end sections such as References and External links.
 
+- `ingest.ReadRecords`: the two together. It skips disambiguation pages and pages that clean to nothing, and turns every other article into a `(doc_id, title, url, text)` record. The doc ID is the page's own ID from the dump, so it stays the same across rebuilds.
+
+- `concordance ingest`: writes those records as JSON lines and prints how many pages it kept and why it skipped the rest.
+
 The index, search and serving are not written yet.
+
+## Getting the data
+
+```sh
+scripts/download-simplewiki.sh   # about 300 MB into data/, resumes if interrupted
+go run ./cmd/concordance ingest \
+  -dump data/simplewiki-latest-pages-articles-multistream.xml.bz2 \
+  -out data/simplewiki.jsonl
+```
+
+`-base-url` changes the prefix of article URLs, for example to `https://en.wikipedia.org/wiki/` for the full English dump. The script is tested against a local copy of a small dump (set `DUMP_URL` to point it elsewhere); the full download is run locally.
 
 ## Running the tests
 
@@ -21,7 +36,7 @@ golangci-lint run ./...   # optional locally; CI runs it on every push
 
 ## Progress
 
-- [ ] 1. Foundations: CI, streaming dump reader, wikitext cleaner
+- [x] 1. Foundations: CI, streaming dump reader, wikitext cleaner
 - [ ] 2. Text analysis: tokenizer, stopwords, Porter stemmer
 - [ ] 3. First index: single segment, varint postings, BM25, CLI
 - [ ] 4. Real index: segments, merging, mmap, phrases, query parser, snippets
