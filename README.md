@@ -12,6 +12,8 @@ A search engine over English Wikipedia, written in Go with a little Python. It r
 
 - `concordance ingest`: writes those records as JSON lines and prints how many pages it kept and why it skipped the rest.
 
+- `analysis/`: splits text into terms the index will store. It lowercases, removes accents, unifies Unicode look-alikes, keeps forms like "3.14", "U.S." and "don't" whole, and drops a short list of stopwords while keeping word positions for phrase queries. The same analyzer runs on articles and on queries, so "Soren" finds "Søren". The Porter stemmer comes next.
+
 The index, search and serving are not written yet.
 
 ## Getting the data

@@ -36,3 +36,12 @@ Each kept article becomes a record with the page ID as `doc_id`, the title, a UR
 
 `concordance ingest` writes records as JSON lines, one article per line, through a 1 MB buffer. JSON lines can be streamed by the indexer later without loading the file, and they are easy to inspect with standard tools. The run ends with a one-line count of kept and skipped pages.
 
+## Text analysis (`analysis/`)
+
+- **One analyzer for documents and queries.** Whatever turns an article into terms also turns a query into terms, so a query matches no matter how it's typed. `Analyzer.Analyze` is that single entry point.
+- **Splitting.** A token is a run of letters and digits. Hyphens and other punctuation split, which lets "state-of-the-art" match a search for "art". Three written forms stay whole because splitting them loses the meaning: contractions ("don't" to "dont", and a trailing "'s" is dropped as a possessive), numbers with a decimal point or thousands comma ("3.14", "1,000" to "1000"), and acronyms of single letters with periods ("U.S.A." to "usa").
+- **Normalization.** Each token goes through Unicode NFKC, so ligatures, full-width characters and similar look-alikes become plain letters. It is then lowercased and its accents are removed: decomposing with NFD splits "é" into "e" plus an accent mark, which is dropped. A short table handles letters whose accent isn't a separate mark (ø, ł, ß, æ). The Unicode normalization tables come from `golang.org/x/text`. Those tables are data, not tokenizing logic, so using them keeps to the "build from scratch" rule; the splitting and folding rules are all here.
+- **Scripts without spaces.** Chinese and Japanese characters are each their own token. That makes CJK search work at a basic level without a dictionary; proper word segmentation is out of scope for an English index.
+- **Overlong tokens.** Tokens over 64 characters are dropped. On Wikipedia these are nearly always leftovers like long URLs, and they would only grow the term dictionary.
+- **Stopwords.** The list is about 40 words that appear in almost every article (the, of, and, is…). BM25 gives them almost no weight, yet their postings lists would be the biggest in the index. Words that change a query's meaning, such as "who", "when" and "not", stay in. A dropped stopword keeps its position, so "Tower of London" is stored with "tower" and "london" two positions apart, and phrase queries can still tell it from "Tower London".
+- **Offsets.** Each token keeps its byte range in the original text, for highlighting snippets later.
