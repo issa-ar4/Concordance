@@ -29,23 +29,40 @@ func IsStopword(term string) bool {
 type Analyzer struct {
 	// KeepStopwords leaves stopwords in the output. Off by default.
 	KeepStopwords bool
+	// NoStem leaves terms as the tokenizer wrote them instead of reducing
+	// them to Porter stems. Off by default.
+	NoStem bool
 }
 
-// Analyze tokenizes text and drops stopwords. A dropped stopword still uses up
-// its position, so "Tower of London" keeps "tower" and "london" two apart, and
-// a phrase query can tell it from "Tower London".
+// Analyze tokenizes text, drops stopwords and stems what is left. A dropped
+// stopword still uses up its position, so "Tower of London" keeps "tower" and
+// "london" two apart, and a phrase query can tell it from "Tower London".
+// Stopwords are matched before stemming, against the words as written.
 func (a Analyzer) Analyze(text string) []Token {
 	tokens := Tokenize(text)
-	if a.KeepStopwords {
-		return tokens
-	}
 	kept := tokens[:0]
 	for _, t := range tokens {
-		if !IsStopword(t.Term) {
-			kept = append(kept, t)
+		if !a.KeepStopwords && IsStopword(t.Term) {
+			continue
 		}
+		if !a.NoStem && stemmable(t.Term) {
+			t.Term = Stem(t.Term)
+		}
+		kept = append(kept, t)
 	}
 	return kept
+}
+
+// stemmable reports whether a term is plain English letters. The Porter
+// stemmer knows only English suffixes, so numbers ("1990s"), words with an
+// apostrophe and words from other scripts are indexed as written.
+func stemmable(term string) bool {
+	for i := 0; i < len(term); i++ {
+		if term[i] < 'a' || term[i] > 'z' {
+			return false
+		}
+	}
+	return term != ""
 }
 
 // Terms is Analyze without positions or offsets, for callers that only need

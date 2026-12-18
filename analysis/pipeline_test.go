@@ -47,4 +47,4 @@ func TestCleanedArticle(t *testing.T) {
 	}
 }
 
-var wantTerms = []string{"april", "fourth", "month", "gregorian", "calendar", "30", "latin", "aperire", "easter"}
+var wantTerms = []string{"april", "fourth", "month", "gregorian", "calendar", "30", "latin", "aperir", "easter"}

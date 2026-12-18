@@ -2,6 +2,7 @@ package analysis
 
 import (
 	"reflect"
+	"slices"
 	"testing"
 )
 
@@ -57,5 +58,42 @@ func TestAnalyzeQueryAndDocumentAgree(t *testing.T) {
 func TestAnalyzeAllStopwords(t *testing.T) {
 	if got := (Analyzer{}).Terms("of the and"); len(got) != 0 {
 		t.Fatalf("got %q, want nothing", got)
+	}
+}
+
+func TestAnalyzeStems(t *testing.T) {
+	got := Analyzer{}.Terms("Connected connections were connecting")
+	want := []string{"connect", "connect", "connect"}
+	if !slices.Equal(got, want) {
+		t.Fatalf("Terms = %q, want %q", got, want)
+	}
+}
+
+func TestAnalyzeNoStem(t *testing.T) {
+	got := Analyzer{NoStem: true}.Terms("connected connections")
+	want := []string{"connected", "connections"}
+	if !slices.Equal(got, want) {
+		t.Fatalf("Terms = %q, want %q", got, want)
+	}
+}
+
+func TestAnalyzeStemsOnlyPlainWords(t *testing.T) {
+	got := Analyzer{}.Terms("the 1990s, 東京 and rivers")
+	want := []string{"1990s", "東", "京", "river"}
+	if !slices.Equal(got, want) {
+		t.Fatalf("Terms = %q, want %q", got, want)
+	}
+}
+
+// A stopword is matched as written, so "as" and "is" go before the stemmer
+// could turn them into "a" and "i".
+func TestAnalyzeStopwordsBeforeStemming(t *testing.T) {
+	for _, w := range []string{"as", "is"} {
+		if !IsStopword(w) {
+			t.Skipf("%q is not on the stopword list", w)
+		}
+	}
+	if got := (Analyzer{}).Terms("as is"); len(got) != 0 {
+		t.Fatalf("Terms = %q, want none", got)
 	}
 }
