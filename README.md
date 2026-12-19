@@ -14,6 +14,8 @@ A search engine over English Wikipedia, written in Go with a little Python. It r
 
 - `analysis/`: splits text into terms the index will store. It lowercases, removes accents, unifies Unicode look-alikes, keeps forms like "3.14", "U.S." and "don't" whole, and drops a short list of stopwords while keeping word positions for phrase queries. It then reduces each English word to its Porter stem, so "connected", "connecting" and "connection" all match. The stemmer is written by hand and gives the published answer for all 42,603 words of the reference vocabulary. The same analyzer runs on articles and on queries, so "Soren" finds "Søren".
 
+- `index/`: the in-memory inverted index. A builder takes analyzed articles and, for every term, records which articles contain it and at which word positions. Each postings list is stored compactly: article numbers and positions are written as the gaps between them, in a variable-length byte code written by hand, so most numbers take one byte. A sorted term dictionary finds a term's list by binary search and also gives prefix ranges. Writing the index to disk comes next.
+
 The index, search and serving are not written yet.
 
 ## Getting the data
