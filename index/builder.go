@@ -16,6 +16,7 @@ type Builder struct {
 	analyzer analysis.Analyzer
 	ids      []uint64
 	lengths  []uint32
+	stored   []Stored
 	seen     map[uint64]bool
 	postings map[string][]Posting
 }
@@ -29,6 +30,18 @@ func NewBuilder(a analysis.Analyzer) *Builder {
 // It returns the document's number.
 func (b *Builder) Add(id uint64, text string) (uint32, error) {
 	return b.AddTokens(id, b.analyzer.Analyze(text))
+}
+
+// AddDocument indexes text like Add and keeps the title and URL as stored
+// fields, returned with search results. The title is indexed along with the
+// text, so an article can be found by its own name.
+func (b *Builder) AddDocument(id uint64, title, url, text string) (uint32, error) {
+	doc, err := b.AddTokens(id, b.analyzer.Analyze(title+"\n\n"+text))
+	if err != nil {
+		return 0, err
+	}
+	b.stored[doc] = Stored{Title: title, URL: url}
+	return doc, nil
 }
 
 // AddTokens adds an already analyzed document. Token positions must not go
@@ -61,6 +74,7 @@ func (b *Builder) AddTokens(id uint64, tokens []analysis.Token) (uint32, error) 
 	}
 	b.seen[id] = true
 	b.ids = append(b.ids, id)
+	b.stored = append(b.stored, Stored{})
 	// The length BM25 uses is the number of terms indexed, not counting
 	// dropped stopwords.
 	b.lengths = append(b.lengths, uint32(len(tokens)))
@@ -82,6 +96,7 @@ func (b *Builder) Build() (*Index, error) {
 	idx := &Index{
 		ids:     slices.Clone(b.ids),
 		lengths: slices.Clone(b.lengths),
+		stored:  slices.Clone(b.stored),
 		dict:    Dictionary{terms: terms, entries: make([]TermInfo, len(terms))},
 	}
 	var total uint64

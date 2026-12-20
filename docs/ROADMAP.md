@@ -10,7 +10,7 @@ Milestones from docs/SPEC.md split into 26 steps, each sized for one run. A run 
 - [x] Step 4 · M2 · Tokenizer (Unicode normalization, lowercasing, splitting) and stopword list
 - [x] Step 5 · M2 · Hand-written Porter stemmer tested against the reference word list
 - [x] Step 6 · M3 · In-memory inverted index builder, term dictionary, delta + varint postings encode/decode
-- [ ] Step 7 · M3 · Single-segment file format: write and read, document lengths, stored fields
+- [x] Step 7 · M3 · Single-segment file format: write and read, document lengths, stored fields
 - [ ] Step 8 · M3 · BM25 scoring, top-k min-heap and a `concordance search` CLI
 - [ ] Step 9 · M4 · Multiple segments: buffer flush and a tiered merge policy
 - [ ] Step 10 · M4 · Memory-mapped segment reads and background merging

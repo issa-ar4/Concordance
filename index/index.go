@@ -8,7 +8,15 @@ type Index struct {
 	postings    []byte
 	ids         []uint64
 	lengths     []uint32
+	stored      []Stored
 	totalLength uint64
+}
+
+// Stored is what the index keeps of a document besides its terms, to show in
+// results.
+type Stored struct {
+	Title string
+	URL   string
 }
 
 // Docs is the number of documents.
@@ -45,3 +53,6 @@ func (x *Index) AverageLength() float64 {
 
 // PostingsSize is the total size of the encoded postings in bytes.
 func (x *Index) PostingsSize() int { return len(x.postings) }
+
+// Stored returns document number doc's stored fields.
+func (x *Index) Stored(doc uint32) Stored { return x.stored[doc] }
