@@ -18,7 +18,15 @@ A search engine over English Wikipedia, written in Go with a little Python. It r
 
 - Segment files: `index.WriteSegment` saves a whole index to one file and `index.ReadSegment` loads it back. The file holds the term dictionary (front-coded, so neighbouring terms like "comput" and "computer" share their common start), the postings, each article's ID and length, and the stored title and URL. A checksum covers the whole file, and writes go to a temporary file that is synced and renamed into place, so a crash never leaves half a segment. Tests flip every single byte of a segment and check each change is caught.
 
-The index, search and serving are not written yet.
+- `search/` and the `index` and `search` commands: BM25 ranking with adjustable `k1` and `b`, and a hand-written min-heap that keeps the best k results without sorting every match. Scores are checked against the formula worked out by hand, and the heap against a full sort on random data with many ties.
+
+```sh
+concordance ingest -dump simplewiki-latest-pages-articles.xml.bz2 -out records.jsonl
+concordance index -in records.jsonl -out wiki.cncd
+concordance search -index wiki.cncd -k 10 "closest planet to the sun"
+```
+
+Multiple segments, phrase queries, faster top-k with WAND, meaning-based search and serving are not written yet.
 
 ## Getting the data
 
@@ -44,7 +52,7 @@ golangci-lint run ./...   # optional locally; CI runs it on every push
 
 - [x] 1. Foundations: CI, streaming dump reader, wikitext cleaner
 - [x] 2. Text analysis: tokenizer, stopwords, Porter stemmer
-- [ ] 3. First index: single segment, varint postings, BM25, CLI
+- [x] 3. First index: single segment, varint postings, BM25, CLI
 - [ ] 4. Real index: segments, merging, mmap, phrases, query parser, snippets
 - [ ] 5. Speed: WAND and block-max WAND
 - [ ] 6. Meaning-based search: embeddings, HNSW, hybrid fusion, Natural Questions eval

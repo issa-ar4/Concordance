@@ -4,6 +4,8 @@
 // Usage:
 //
 //	concordance ingest -dump simplewiki.xml.bz2 -out records.jsonl
+//	concordance index -in records.jsonl -out wiki.cncd
+//	concordance search -index wiki.cncd -k 10 "closest planet to the sun"
 package main
 
 import (
@@ -27,6 +29,8 @@ const usage = `usage: concordance <command> [flags]
 
 commands:
   ingest   turn a Wikipedia dump into one JSON record per article
+  index    build a search index file from those records
+  search   run a query against an index file
 `
 
 // run is main without the process around it, so tests can call it.
@@ -38,6 +42,10 @@ func run(args []string, stdout, stderr io.Writer) int {
 	switch args[0] {
 	case "ingest":
 		return runIngest(args[1:], stdout, stderr)
+	case "index":
+		return runIndex(args[1:], stdout, stderr)
+	case "search":
+		return runSearch(args[1:], stdout, stderr)
 	case "-h", "-help", "--help", "help":
 		_, _ = fmt.Fprint(stdout, usage)
 		return 0
