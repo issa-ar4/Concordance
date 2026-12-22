@@ -10,7 +10,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/issa-ar4/concordance/analysis"
 	"github.com/issa-ar4/concordance/index"
 	"github.com/issa-ar4/concordance/ingest"
 	"github.com/issa-ar4/concordance/search"
@@ -20,22 +19,34 @@ func runIndex(args []string, _, stderr io.Writer) int {
 	fs := flag.NewFlagSet("index", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	in := fs.String("in", "-", "JSON-lines records from `concordance ingest`; - means stdin")
-	out := fs.String("out", "", "index file to write")
+	out := fs.String("out", "", "index directory to create")
+	flush := fs.Int("flush", 10_000, "documents buffered in memory before each segment is written")
+	factor := fs.Int("merge-factor", 10, "segments of one size tier that merge together; below 2 turns merging off")
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
-	if *out == "" || fs.NArg() > 0 {
-		_, _ = fmt.Fprintln(stderr, "usage: concordance index [-in FILE] -out FILE")
+	if *out == "" || fs.NArg() > 0 || *flush <= 0 || *factor < 0 {
+		_, _ = fmt.Fprintln(stderr, "usage: concordance index [-in FILE] -out DIR [-flush N] [-merge-factor N]")
 		return 2
 	}
-	if err := buildIndex(*in, *out, stderr); err != nil {
+	opts := index.WriterOptions{FlushDocs: *flush, MergeFactor: *factor}
+	if *factor < 2 {
+		opts.MergeFactor = 1 // no merging; 0 would mean the default
+	}
+	if err := buildIndex(*in, *out, opts, stderr); err != nil {
 		_, _ = fmt.Fprintf(stderr, "concordance index: %v\n", err)
 		return 1
 	}
 	return 0
 }
 
-func buildIndex(inPath, outPath string, stderr io.Writer) error {
+// buildIndex writes a new index directory at outPath. It refuses a path that
+// already exists, and removes what it wrote if anything fails, so a bad
+// input never leaves a half-built index behind.
+func buildIndex(inPath, outPath string, opts index.WriterOptions, stderr io.Writer) (err error) {
+	if _, statErr := os.Stat(outPath); statErr == nil {
+		return fmt.Errorf("%s already exists", outPath)
+	}
 	var r io.Reader = os.Stdin
 	if inPath != "-" {
 		f, err := os.Open(inPath)
@@ -46,7 +57,16 @@ func buildIndex(inPath, outPath string, stderr io.Writer) error {
 		r = f
 	}
 	start := time.Now()
-	b := index.NewBuilder(analysis.Analyzer{})
+	w, err := index.OpenWriter(outPath, opts)
+	if err != nil {
+		return err
+	}
+	defer func() {
+		if err != nil {
+			_ = os.RemoveAll(outPath)
+		}
+	}()
+	docs := 0
 	dec := json.NewDecoder(bufio.NewReaderSize(r, 1<<20))
 	for line := 1; ; line++ {
 		var rec ingest.Record
@@ -58,26 +78,40 @@ func buildIndex(inPath, outPath string, stderr io.Writer) error {
 		if rec.DocID < 0 {
 			return fmt.Errorf("record %d: negative doc_id %d", line, rec.DocID)
 		}
-		if _, err := b.AddDocument(uint64(rec.DocID), rec.Title, rec.URL, rec.Text); err != nil {
+		if err := w.Add(uint64(rec.DocID), rec.Title, rec.URL, rec.Text); err != nil {
 			return fmt.Errorf("record %d: %w", line, err)
 		}
+		docs++
 	}
-	x, err := b.Build()
-	if err != nil {
+	if err := w.Close(); err != nil {
 		return err
 	}
-	if err := index.WriteSegment(outPath, x); err != nil {
-		return err
-	}
-	_, _ = fmt.Fprintf(stderr, "indexed %d articles, %d terms, %d bytes of postings (%s)\n",
-		x.Docs(), x.Dictionary().Len(), x.PostingsSize(), time.Since(start).Round(time.Millisecond))
+	_, _ = fmt.Fprintf(stderr, "indexed %d articles into %d segments %v (%s)\n",
+		docs, len(w.SegmentDocs()), w.SegmentDocs(), time.Since(start).Round(time.Millisecond))
 	return nil
+}
+
+// openIndex loads an index directory, or a single segment file as written by
+// earlier versions.
+func openIndex(path string) ([]*index.Index, error) {
+	info, err := os.Stat(path)
+	if err != nil {
+		return nil, err
+	}
+	if info.IsDir() {
+		return index.OpenSegments(path)
+	}
+	x, err := index.ReadSegment(path)
+	if err != nil {
+		return nil, err
+	}
+	return []*index.Index{x}, nil
 }
 
 func runSearch(args []string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("search", flag.ContinueOnError)
 	fs.SetOutput(stderr)
-	path := fs.String("index", "", "index file from `concordance index`")
+	path := fs.String("index", "", "index directory from `concordance index`")
 	k := fs.Int("k", 10, "number of results")
 	k1 := fs.Float64("k1", search.DefaultBM25.K1, "BM25 term-frequency saturation")
 	b := fs.Float64("b", search.DefaultBM25.B, "BM25 length normalization, 0 to 1")
@@ -87,15 +121,15 @@ func runSearch(args []string, stdout, stderr io.Writer) int {
 	}
 	query := strings.Join(fs.Args(), " ")
 	if *path == "" || strings.TrimSpace(query) == "" || *k <= 0 || *k1 < 0 || *b < 0 || *b > 1 {
-		_, _ = fmt.Fprintln(stderr, "usage: concordance search -index FILE [-k N] [-k1 X] [-b X] [-json] QUERY")
+		_, _ = fmt.Fprintln(stderr, "usage: concordance search -index DIR [-k N] [-k1 X] [-b X] [-json] QUERY")
 		return 2
 	}
-	x, err := index.ReadSegment(*path)
+	segments, err := openIndex(*path)
 	if err != nil {
 		_, _ = fmt.Fprintf(stderr, "concordance search: %v\n", err)
 		return 1
 	}
-	s := search.NewSearcher(x)
+	s := search.NewSearcher(segments...)
 	s.BM25 = search.BM25{K1: *k1, B: *b}
 	start := time.Now()
 	results, err := s.Search(query, *k)

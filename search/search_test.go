@@ -4,6 +4,7 @@ import (
 	"math"
 	"math/rand/v2"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/issa-ar4/concordance/analysis"
@@ -199,5 +200,63 @@ func TestSearchAfterSegmentRoundTrip(t *testing.T) {
 	got, _ := NewSearcher(loaded).Search("closest planet", 3)
 	if len(got) != 1 || got[0].ID != 5 || got[0].Title != "Mercury (planet)" || got[0].URL != "https://example.org/Mercury" {
 		t.Fatalf("got %+v", got)
+	}
+}
+
+// TestSegmentsScoreLikeOneIndex indexes the same documents into one segment
+// and into many, and checks every query gives the same documents in the same
+// order with the same scores. Statistics are summed across segments, so
+// splitting an index must not change a single score.
+func TestSegmentsScoreLikeOneIndex(t *testing.T) {
+	vocab := []string{"red", "green", "blue", "fox", "dog", "cat", "runs", "jumps", "quick", "lazy", "river"}
+	rng := rand.New(rand.NewPCG(5, 5))
+	docs := make([]string, 120)
+	for i := range docs {
+		var words []string
+		for range 2 + rng.IntN(20) {
+			words = append(words, vocab[rng.IntN(len(vocab))])
+		}
+		docs[i] = strings.Join(words, " ")
+	}
+	whole := build(t, docs...)
+
+	w, err := index.OpenWriter(t.TempDir(), index.WriterOptions{FlushDocs: 7, MergeFactor: 5})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i, text := range docs {
+		if err := w.Add(uint64(100+i), "", "", text); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := w.Close(); err != nil {
+		t.Fatal(err)
+	}
+	segs := w.SegmentDocs()
+	if len(segs) < 3 {
+		t.Fatalf("want several segments to search across, got %v", segs)
+	}
+	parts, err := index.OpenSegments(w.Dir())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for _, q := range []string{"fox", "quick red fox", "lazy dog river", "cat cat jumps", "missing"} {
+		want, err := NewSearcher(whole).Search(q, 15)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, err := NewSearcher(parts...).Search(q, 15)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(got) != len(want) {
+			t.Fatalf("%q: %d results across %d segments, %d in one", q, len(got), len(segs), len(want))
+		}
+		for i := range want {
+			if got[i].ID != want[i].ID || got[i].Doc != want[i].Doc || got[i].Score != want[i].Score {
+				t.Fatalf("%q result %d: segments gave %+v, one index gave %+v", q, i, got[i], want[i])
+			}
+		}
 	}
 }

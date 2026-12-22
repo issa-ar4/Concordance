@@ -51,6 +51,9 @@ func (x *Index) AverageLength() float64 {
 	return float64(x.totalLength) / float64(len(x.lengths))
 }
 
+// TotalLength is the sum of every document's length.
+func (x *Index) TotalLength() uint64 { return x.totalLength }
+
 // PostingsSize is the total size of the encoded postings in bytes.
 func (x *Index) PostingsSize() int { return len(x.postings) }
 

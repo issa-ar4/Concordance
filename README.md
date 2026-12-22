@@ -20,13 +20,15 @@ A search engine over English Wikipedia, written in Go with a little Python. It r
 
 - `search/` and the `index` and `search` commands: BM25 ranking with adjustable `k1` and `b`, and a hand-written min-heap that keeps the best k results without sorting every match. Scores are checked against the formula worked out by hand, and the heap against a full sort on random data with many ties.
 
+- Multiple segments: `index.Writer` buffers articles in memory and writes them out as a new segment file every 10,000 articles (`-flush`). A small `segments.json` manifest lists the live segments and is replaced atomically, so a crash leaves the old index or the new one. As segments pile up, a tiered merge policy combines every 10 neighbouring segments of similar size (`-merge-factor`), which keeps the count near the logarithm of the index size. Search scores across all segments with statistics summed over the whole index. Tests check that merging three segments gives a file byte for byte identical to indexing everything at once, and that any split scores every query exactly like a single segment.
+
 ```sh
 concordance ingest -dump simplewiki-latest-pages-articles.xml.bz2 -out records.jsonl
-concordance index -in records.jsonl -out wiki.cncd
-concordance search -index wiki.cncd -k 10 "closest planet to the sun"
+concordance index -in records.jsonl -out wiki-index      # a directory of segments
+concordance search -index wiki-index -k 10 "closest planet to the sun"
 ```
 
-Multiple segments, phrase queries, faster top-k with WAND, meaning-based search and serving are not written yet.
+Memory-mapped reads, background merging, phrase queries, faster top-k with WAND, meaning-based search and serving are not written yet.
 
 ## Getting the data
 

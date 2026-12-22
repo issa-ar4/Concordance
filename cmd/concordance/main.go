@@ -4,8 +4,8 @@
 // Usage:
 //
 //	concordance ingest -dump simplewiki.xml.bz2 -out records.jsonl
-//	concordance index -in records.jsonl -out wiki.cncd
-//	concordance search -index wiki.cncd -k 10 "closest planet to the sun"
+//	concordance index -in records.jsonl -out wiki-index
+//	concordance search -index wiki-index -k 10 "closest planet to the sun"
 package main
 
 import (

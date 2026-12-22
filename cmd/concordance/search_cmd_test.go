@@ -138,3 +138,44 @@ func TestIndexRejectsBadRecords(t *testing.T) {
 		}
 	}
 }
+
+func TestIndexWritesSegmentsAndSearchReadsThem(t *testing.T) {
+	dir := t.TempDir()
+	recs := filepath.Join(dir, "records.jsonl")
+	var stdout, stderr bytes.Buffer
+	if code := run([]string{"ingest", "-dump", "testdata/mini.xml.bz2", "-out", recs}, &stdout, &stderr); code != 0 {
+		t.Fatalf("ingest exit %d: %s", code, stderr.String())
+	}
+	search := func(idx string) string {
+		t.Helper()
+		var out, errs bytes.Buffer
+		if code := run([]string{"search", "-index", idx, "-json", "planet", "rock", "sun"}, &out, &errs); code != 0 {
+			t.Fatalf("search exit %d: %s", code, errs.String())
+		}
+		return out.String()
+	}
+	one, split := filepath.Join(dir, "one"), filepath.Join(dir, "split")
+	for _, c := range []struct {
+		out   string
+		flush string
+		want  string
+	}{
+		{one, "100", "into 1 segments [3]"},
+		{split, "1", "into 3 segments [1 1 1]"},
+	} {
+		stderr.Reset()
+		if code := run([]string{"index", "-in", recs, "-out", c.out, "-flush", c.flush}, &stdout, &stderr); code != 0 {
+			t.Fatalf("index exit %d: %s", code, stderr.String())
+		}
+		if !strings.Contains(stderr.String(), c.want) {
+			t.Fatalf("index summary = %q, want %q", stderr.String(), c.want)
+		}
+	}
+	if a, b := search(one), search(split); a != b || a == "" {
+		t.Fatalf("one segment and three segments disagree:\n%s\n%s", a, b)
+	}
+	stderr.Reset()
+	if code := run([]string{"index", "-in", recs, "-out", one}, &stdout, &stderr); code != 1 {
+		t.Fatalf("indexing into an existing directory: exit %d, want 1", code)
+	}
+}

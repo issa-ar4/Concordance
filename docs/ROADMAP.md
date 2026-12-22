@@ -12,7 +12,7 @@ Milestones from docs/SPEC.md split into 26 steps, each sized for one run. A run 
 - [x] Step 6 · M3 · In-memory inverted index builder, term dictionary, delta + varint postings encode/decode
 - [x] Step 7 · M3 · Single-segment file format: write and read, document lengths, stored fields
 - [x] Step 8 · M3 · BM25 scoring, top-k min-heap and a `concordance search` CLI
-- [ ] Step 9 · M4 · Multiple segments: buffer flush and a tiered merge policy
+- [x] Step 9 · M4 · Multiple segments: buffer flush and a tiered merge policy
 - [ ] Step 10 · M4 · Memory-mapped segment reads and background merging
 - [ ] Step 11 · M4 · Term positions and phrase queries
 - [ ] Step 12 · M4 · Full query parser (terms, phrases, AND, OR, -exclusion) and highlighted snippets
