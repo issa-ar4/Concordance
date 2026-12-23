@@ -22,13 +22,15 @@ A search engine over English Wikipedia, written in Go with a little Python. It r
 
 - Multiple segments: `index.Writer` buffers articles in memory and writes them out as a new segment file every 10,000 articles (`-flush`). A small `segments.json` manifest lists the live segments and is replaced atomically, so a crash leaves the old index or the new one. As segments pile up, a tiered merge policy combines every 10 neighbouring segments of similar size (`-merge-factor`), which keeps the count near the logarithm of the index size. Search scores across all segments with statistics summed over the whole index. Tests check that merging three segments gives a file byte for byte identical to indexing everything at once, and that any split scores every query exactly like a single segment.
 
+- Memory-mapped reads and background merging: segments are opened with `mmap`, so the postings, which are most of an index, are read from disk only as queries touch them. Merges run on a background goroutine while new documents keep arriving. An `index.Reader` hands out views of the segments live at one moment, counts who is using each segment, and unmaps it only after every view holding it is released, so a merge that deletes a segment file never pulls it out from under a running query. Tests search continuously while 300 documents are added and merged, and check the result matches indexing everything at once; a merge that fails leaves the index whole and reports the error.
+
 ```sh
 concordance ingest -dump simplewiki-latest-pages-articles.xml.bz2 -out records.jsonl
 concordance index -in records.jsonl -out wiki-index      # a directory of segments
 concordance search -index wiki-index -k 10 "closest planet to the sun"
 ```
 
-Memory-mapped reads, background merging, phrase queries, faster top-k with WAND, meaning-based search and serving are not written yet.
+Phrase queries, faster top-k with WAND, meaning-based search and serving are not written yet.
 
 ## Getting the data
 

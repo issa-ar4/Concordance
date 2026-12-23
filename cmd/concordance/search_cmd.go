@@ -91,21 +91,27 @@ func buildIndex(inPath, outPath string, opts index.WriterOptions, stderr io.Writ
 	return nil
 }
 
-// openIndex loads an index directory, or a single segment file as written by
-// earlier versions.
-func openIndex(path string) ([]*index.Index, error) {
+// openIndex opens an index directory through memory-mapped segments, or a
+// single segment file as written by earlier versions. Call done when the
+// segments are no longer needed.
+func openIndex(path string) (segments []*index.Index, done func(), err error) {
 	info, err := os.Stat(path)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	if info.IsDir() {
-		return index.OpenSegments(path)
+	if !info.IsDir() {
+		seg, err := index.OpenSegment(path)
+		if err != nil {
+			return nil, nil, err
+		}
+		return []*index.Index{seg.Index}, func() { _ = seg.Close() }, nil
 	}
-	x, err := index.ReadSegment(path)
+	r, err := index.OpenReader(path)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	return []*index.Index{x}, nil
+	v := r.Acquire()
+	return v.Segments, func() { v.Release(); _ = r.Close() }, nil
 }
 
 func runSearch(args []string, stdout, stderr io.Writer) int {
@@ -124,11 +130,12 @@ func runSearch(args []string, stdout, stderr io.Writer) int {
 		_, _ = fmt.Fprintln(stderr, "usage: concordance search -index DIR [-k N] [-k1 X] [-b X] [-json] QUERY")
 		return 2
 	}
-	segments, err := openIndex(*path)
+	segments, done, err := openIndex(*path)
 	if err != nil {
 		_, _ = fmt.Fprintf(stderr, "concordance search: %v\n", err)
 		return 1
 	}
+	defer done()
 	s := search.NewSearcher(segments...)
 	s.BM25 = search.BM25{K1: *k1, B: *b}
 	start := time.Now()

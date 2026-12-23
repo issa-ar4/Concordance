@@ -160,6 +160,9 @@ func TestWriterMergesTiers(t *testing.T) {
 	}
 	docs := randomDocs(22, 3)
 	addAll(t, w, docs[:18], 0)
+	if err := w.WaitForMerges(); err != nil {
+		t.Fatal(err)
+	}
 	// Nine flushes of 2: every three merge into 6, and three 6s into 18.
 	if got := w.SegmentDocs(); !slices.Equal(got, []int{18}) {
 		t.Fatalf("after 18 documents: segments %v, want [18]", got)
@@ -240,7 +243,11 @@ func TestWriterCleansUpLeftovers(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if _, err := OpenWriter(dir, WriterOptions{}); err != nil {
+	w, err = OpenWriter(dir, WriterOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := w.Close(); err != nil {
 		t.Fatal(err)
 	}
 	entries, _ := os.ReadDir(dir)
