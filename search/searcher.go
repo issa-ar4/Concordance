@@ -36,63 +36,138 @@ func NewSearcher(segments ...*index.Index) *Searcher {
 }
 
 // Search returns the k best documents for query, best first. The query is
-// analyzed exactly like the documents, and a document matches if it holds
-// any query term. Its score is the sum of BM25 over the distinct query
-// terms it holds; a word typed twice counts once.
+// analyzed exactly like the documents. Words in double quotes form a phrase
+// that must appear in that order; other words match on their own. A document
+// matches if it holds any loose term or any phrase, and its score is the sum
+// of BM25 over the distinct loose terms it holds plus each phrase it holds.
+// A word typed twice counts once.
+//
+// A phrase is scored like one term whose frequency is the number of times
+// the phrase occurs and whose IDF is the sum of its terms' IDFs, which is how
+// Lucene scores phrases.
 func (s *Searcher) Search(query string, k int) ([]Result, error) {
 	if k <= 0 {
 		return nil, nil
 	}
-	bases := make([]uint32, len(s.Segments))
-	var docs int
-	var totalLength uint64
-	for i, x := range s.Segments {
-		bases[i] = uint32(docs)
-		docs += x.Docs()
-		totalLength += x.TotalLength()
-	}
-	avg := 0.0
-	if docs > 0 {
-		avg = float64(totalLength) / float64(docs)
-	}
+	st := s.stats()
 	scores := map[uint32]float64{}
+	loose, quoted := splitQuery(query)
 	seen := map[string]bool{}
-	readers := make([]*index.PostingsReader, len(s.Segments))
-	for _, term := range s.Analyzer.Terms(query) {
+	for _, term := range s.Analyzer.Terms(loose) {
 		if seen[term] {
 			continue
 		}
 		seen[term] = true
-		df := 0
-		for i, x := range s.Segments {
-			r, ok, err := x.Postings(term)
-			if err != nil {
-				return nil, fmt.Errorf("postings of %q: %w", term, err)
-			}
-			readers[i] = nil
-			if ok {
-				readers[i] = r
-				df += r.Len()
-			}
+		if err := s.scoreTerm(term, st, scores); err != nil {
+			return nil, err
 		}
-		if df == 0 {
+	}
+	for _, text := range quoted {
+		p := ParsePhrase(s.Analyzer, text)
+		switch {
+		case len(p.Terms) == 0:
 			continue
-		}
-		idf := IDF(df, docs)
-		for i, r := range readers {
-			if r == nil {
+		case len(p.Terms) == 1:
+			// A one-word phrase is just that word.
+			if !seen[p.Terms[0]] {
+				seen[p.Terms[0]] = true
+				if err := s.scoreTerm(p.Terms[0], st, scores); err != nil {
+					return nil, err
+				}
+			}
+		default:
+			if seen[p.String()] {
 				continue
 			}
-			x := s.Segments[i]
-			for r.Next() {
-				d := r.Doc()
-				scores[bases[i]+d] += s.BM25.TermScore(idf, r.Freq(), x.Length(d), avg)
-			}
-			if err := r.Err(); err != nil {
-				return nil, fmt.Errorf("postings of %q: %w", term, err)
+			seen[p.String()] = true
+			if err := s.scorePhrase(p, st, scores); err != nil {
+				return nil, err
 			}
 		}
 	}
+	return s.top(scores, st.bases, k), nil
+}
+
+// stats are the whole-index numbers every score uses.
+type stats struct {
+	bases []uint32 // first global document number of each segment
+	docs  int
+	avg   float64
+}
+
+func (s *Searcher) stats() stats {
+	st := stats{bases: make([]uint32, len(s.Segments))}
+	var totalLength uint64
+	for i, x := range s.Segments {
+		st.bases[i] = uint32(st.docs)
+		st.docs += x.Docs()
+		totalLength += x.TotalLength()
+	}
+	if st.docs > 0 {
+		st.avg = float64(totalLength) / float64(st.docs)
+	}
+	return st
+}
+
+// docFreq is how many documents across all segments hold term.
+func (s *Searcher) docFreq(term string) int {
+	df := 0
+	for _, x := range s.Segments {
+		if info, ok := x.Dictionary().Lookup(term); ok {
+			df += int(info.DocFreq)
+		}
+	}
+	return df
+}
+
+func (s *Searcher) scoreTerm(term string, st stats, scores map[uint32]float64) error {
+	df := s.docFreq(term)
+	if df == 0 {
+		return nil
+	}
+	idf := IDF(df, st.docs)
+	for i, x := range s.Segments {
+		r, ok, err := x.Postings(term)
+		if err != nil {
+			return fmt.Errorf("postings of %q: %w", term, err)
+		}
+		if !ok {
+			continue
+		}
+		for r.Next() {
+			d := r.Doc()
+			scores[st.bases[i]+d] += s.BM25.TermScore(idf, r.Freq(), x.Length(d), st.avg)
+		}
+		if err := r.Err(); err != nil {
+			return fmt.Errorf("postings of %q: %w", term, err)
+		}
+	}
+	return nil
+}
+
+func (s *Searcher) scorePhrase(p Phrase, st stats, scores map[uint32]float64) error {
+	idf := 0.0
+	for _, term := range p.Terms {
+		df := s.docFreq(term)
+		if df == 0 {
+			return nil
+		}
+		idf += IDF(df, st.docs)
+	}
+	for i, x := range s.Segments {
+		matches, err := matchPhrase(x, p)
+		if err != nil {
+			return fmt.Errorf("phrase %s: %w", p, err)
+		}
+		for _, m := range matches {
+			scores[st.bases[i]+m.doc] += s.BM25.TermScore(idf, m.freq, x.Length(m.doc), st.avg)
+		}
+	}
+	return nil
+}
+
+// top keeps the k best-scoring documents and looks up what to show for them.
+func (s *Searcher) top(scores map[uint32]float64, bases []uint32, k int) []Result {
 	top := NewTopK(k)
 	for d, sc := range scores {
 		top.Push(Hit{Doc: d, Score: sc})
@@ -105,5 +180,5 @@ func (s *Searcher) Search(query string, k int) ([]Result, error) {
 		st := x.Stored(local)
 		out[i] = Result{Doc: h.Doc, ID: x.ID(local), Title: st.Title, URL: st.URL, Score: h.Score}
 	}
-	return out, nil
+	return out
 }

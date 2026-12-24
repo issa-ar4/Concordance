@@ -14,7 +14,7 @@ Milestones from docs/SPEC.md split into 26 steps, each sized for one run. A run 
 - [x] Step 8 · M3 · BM25 scoring, top-k min-heap and a `concordance search` CLI
 - [x] Step 9 · M4 · Multiple segments: buffer flush and a tiered merge policy
 - [x] Step 10 · M4 · Memory-mapped segment reads and background merging
-- [ ] Step 11 · M4 · Term positions and phrase queries
+- [x] Step 11 · M4 · Term positions and phrase queries
 - [ ] Step 12 · M4 · Full query parser (terms, phrases, AND, OR, -exclusion) and highlighted snippets
 - [ ] Step 13 · M5 · Latency benchmark harness, then WAND, with before/after numbers
 - [ ] Step 14 · M5 · Block-max WAND with block-packed postings, with before/after numbers
