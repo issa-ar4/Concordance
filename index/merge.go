@@ -22,7 +22,9 @@ func Merge(xs ...*Index) (*Index, error) {
 		}
 		out.ids = append(out.ids, x.ids...)
 		out.lengths = append(out.lengths, x.lengths...)
-		out.stored = append(out.stored, x.stored...)
+		for d := 0; d < x.Docs(); d++ {
+			out.stored = append(out.stored, x.Stored(uint32(d)))
+		}
 		out.totalLength += x.totalLength
 	}
 

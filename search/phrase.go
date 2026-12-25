@@ -116,27 +116,3 @@ func matchPhrase(x *index.Index, p Phrase) ([]phraseMatch, error) {
 		}
 	}
 }
-
-// splitQuery pulls double-quoted phrases out of a query. Everything outside
-// quotes is returned as loose text. An unclosed quote runs to the end.
-func splitQuery(query string) (loose string, phrases []string) {
-	var b strings.Builder
-	for {
-		open := strings.IndexByte(query, '"')
-		if open < 0 {
-			b.WriteString(query)
-			break
-		}
-		b.WriteString(query[:open])
-		b.WriteByte(' ')
-		rest := query[open+1:]
-		end := strings.IndexByte(rest, '"')
-		if end < 0 {
-			phrases = append(phrases, rest)
-			break
-		}
-		phrases = append(phrases, rest[:end])
-		query = rest[end+1:]
-	}
-	return b.String(), phrases
-}

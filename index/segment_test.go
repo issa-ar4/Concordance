@@ -152,7 +152,7 @@ func readFooter(t *testing.T, data []byte) segmentFooter {
 
 func TestSegmentHeaderBytes(t *testing.T) {
 	data := EncodeSegment(sampleIndex(t))
-	want := append([]byte("CNCDSEG\x00"), 1, 0, 0, 0)
+	want := append([]byte("CNCDSEG\x00"), 2, 0, 0, 0)
 	if !bytes.Equal(data[:headerSize], want) {
 		t.Fatalf("header % x, want % x", data[:headerSize], want)
 	}
@@ -183,9 +183,12 @@ func TestTruncatedSegmentsAreRefused(t *testing.T) {
 
 func TestOtherVersionIsRefused(t *testing.T) {
 	data := EncodeSegment(sampleIndex(t))
-	binary.LittleEndian.PutUint32(data[len(segmentMagic):], 2)
-	if _, err := DecodeSegment(data); err == nil || !errors.Is(err, ErrBadSegment) {
-		t.Fatalf("err = %v", err)
+	for _, v := range []uint32{1, 3} {
+		bad := bytes.Clone(data)
+		binary.LittleEndian.PutUint32(bad[len(segmentMagic):], v)
+		if _, err := DecodeSegment(bad); err == nil || !errors.Is(err, ErrBadSegment) {
+			t.Fatalf("version %d: err = %v", v, err)
+		}
 	}
 }
 
@@ -263,4 +266,31 @@ func FuzzDecodeSegment(f *testing.F) {
 			_, _ = DecodeSegment(signed)
 		}
 	})
+}
+
+func TestStoredTextRoundTripsAndMerges(t *testing.T) {
+	x := sampleIndex(t)
+	if got := x.Stored(0).Text; got != "The cat sat on the mat. Cats purr." {
+		t.Fatalf("built index keeps text %q", got)
+	}
+	y, err := DecodeSegment(EncodeSegment(x))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if y.stored != nil {
+		t.Fatal("decoding copied every stored field instead of keeping them encoded")
+	}
+	for d := 0; d < x.Docs(); d++ {
+		if a, b := x.Stored(uint32(d)), y.Stored(uint32(d)); a != b {
+			t.Fatalf("document %d: built %+v, decoded %+v", d, a, b)
+		}
+	}
+	m, err := Merge(y, x)
+	if err != nil {
+		t.Fatal(err)
+	}
+	n := x.Docs()
+	if m.Stored(uint32(n)+2) != x.Stored(2) || m.Stored(1) != x.Stored(1) {
+		t.Fatal("merge lost or moved stored text")
+	}
 }

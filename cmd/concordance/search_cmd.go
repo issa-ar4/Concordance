@@ -122,6 +122,7 @@ func runSearch(args []string, stdout, stderr io.Writer) int {
 	k1 := fs.Float64("k1", search.DefaultBM25.K1, "BM25 term-frequency saturation")
 	b := fs.Float64("b", search.DefaultBM25.B, "BM25 length normalization, 0 to 1")
 	asJSON := fs.Bool("json", false, "print results as JSON lines")
+	words := fs.Int("snippet", search.DefaultSnippetWords, "words in each result's snippet, 0 for none")
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
@@ -138,6 +139,7 @@ func runSearch(args []string, stdout, stderr io.Writer) int {
 	defer done()
 	s := search.NewSearcher(segments...)
 	s.BM25 = search.BM25{K1: *k1, B: *b}
+	s.SnippetWords = max(*words, 0)
 	start := time.Now()
 	results, err := s.Search(query, *k)
 	took := time.Since(start)
@@ -150,13 +152,21 @@ func runSearch(args []string, stdout, stderr io.Writer) int {
 		enc := json.NewEncoder(w)
 		enc.SetEscapeHTML(false)
 		for i, r := range results {
-			_ = enc.Encode(map[string]any{
+			row := map[string]any{
 				"rank": i + 1, "doc_id": r.ID, "title": r.Title, "url": r.URL, "score": r.Score,
-			})
+			}
+			if s.SnippetWords > 0 {
+				row["snippet"] = r.Snippet.Text
+				row["highlights"] = r.Snippet.Highlights
+			}
+			_ = enc.Encode(row)
 		}
 	} else {
 		for i, r := range results {
 			_, _ = fmt.Fprintf(w, "%2d. %-40s %7.3f  %s\n", i+1, r.Title, r.Score, r.URL)
+			if s.SnippetWords > 0 && r.Snippet.Text != "" {
+				_, _ = fmt.Fprintf(w, "    %s\n", r.Snippet.Mark("[", "]"))
+			}
 		}
 	}
 	if err := w.Flush(); err != nil {

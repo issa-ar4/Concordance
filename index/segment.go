@@ -19,7 +19,10 @@ import (
 //	terms    the term dictionary, front-coded (below)
 //	postings every postings list, back to back, in term order
 //	docs     per document: varint external ID, varint length
-//	stored   per document: varint title length, title, varint URL length, URL
+//	stored   per document: varint title length, title, varint URL length, URL,
+//	         varint text length, text
+//
+// Version 2 added the text. Version 1 segments are refused; rebuild them.
 //	starts   uint64 offset of each document's stored fields within stored
 //	footer   see segmentFooter, then a CRC-32C of every byte before it, then
 //	         the magic again
@@ -40,7 +43,7 @@ import (
 
 const (
 	segmentMagic   = "CNCDSEG\x00"
-	segmentVersion = 1
+	segmentVersion = 2
 	headerSize     = len(segmentMagic) + 4
 )
 
@@ -106,13 +109,16 @@ func EncodeSegment(x *Index) []byte {
 	f.TotalLength = x.totalLength
 
 	f.StoredOff = uint64(len(buf))
-	starts := make([]uint64, len(x.stored))
-	for i, s := range x.stored {
+	starts := make([]uint64, len(x.ids))
+	for i := range x.ids {
+		s := x.Stored(uint32(i))
 		starts[i] = uint64(len(buf)) - f.StoredOff
 		buf = AppendUvarint(buf, uint64(len(s.Title)))
 		buf = append(buf, s.Title...)
 		buf = AppendUvarint(buf, uint64(len(s.URL)))
 		buf = append(buf, s.URL...)
+		buf = AppendUvarint(buf, uint64(len(s.Text)))
+		buf = append(buf, s.Text...)
 	}
 	f.StoredLen = uint64(len(buf)) - f.StoredOff
 	f.StartsOff = uint64(len(buf))
@@ -304,24 +310,39 @@ func decodeDocs(x *Index, section []byte, count int) error {
 	return nil
 }
 
+// decodeStored checks that every document's stored fields are where the
+// starts table says and are well formed, then keeps the encoded bytes for
+// Stored to decode on demand.
 func decodeStored(x *Index, section, starts []byte) error {
-	x.stored = make([]Stored, len(x.ids))
-	r := reader{data: section}
-	for i := range x.stored {
-		if at := binary.LittleEndian.Uint64(starts[8*i:]); at != uint64(len(section)-len(r.data)) {
-			return badSegment("stored fields of document %d at %d, expected %d", i, at, len(section)-len(r.data))
+	at := 0
+	for i := range x.ids {
+		if want := binary.LittleEndian.Uint64(starts[8*i:]); want != uint64(at) {
+			return badSegment("stored fields of document %d at %d, expected %d", i, want, at)
 		}
-		title := r.bytes(r.uvarint())
-		url := r.bytes(r.uvarint())
-		if r.err != nil {
-			return badSegment("stored fields of document %d: %v", i, r.err)
+		_, n := readStored(section[at:])
+		if n < 0 {
+			return badSegment("stored fields of document %d are cut short", i)
 		}
-		x.stored[i] = Stored{Title: string(title), URL: string(url)}
+		at += n
 	}
-	if len(r.data) != 0 {
-		return badSegment("%d bytes after the last stored fields", len(r.data))
+	if at != len(section) {
+		return badSegment("%d bytes after the last stored fields", len(section)-at)
 	}
+	x.storedData, x.storedStarts = section, starts
 	return nil
+}
+
+// readStored decodes one document's stored fields from the front of data and
+// returns how many bytes they took, or -1 if data ends too soon.
+func readStored(data []byte) (Stored, int) {
+	r := reader{data: data}
+	title := r.bytes(r.uvarint())
+	url := r.bytes(r.uvarint())
+	text := r.bytes(r.uvarint())
+	if r.err != nil {
+		return Stored{}, -1
+	}
+	return Stored{Title: string(title), URL: string(url), Text: string(text)}, len(data) - len(r.data)
 }
 
 // WriteSegment saves x to path. It writes a temporary file in the same

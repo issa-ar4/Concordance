@@ -36,9 +36,13 @@ func TestSearchEndToEnd(t *testing.T) {
 		t.Fatalf("search exit %d: %s", code, stderr.String())
 	}
 	lines := strings.Split(strings.TrimSpace(stdout.String()), "\n")
-	if len(lines) != 1 || !strings.Contains(lines[0], "Mercury (planet)") ||
+	if len(lines) != 2 || !strings.Contains(lines[0], "Mercury (planet)") ||
 		!strings.Contains(lines[0], "https://simple.wikipedia.org/wiki/Mercury_%28planet%29") {
 		t.Fatalf("output = %q", stdout.String())
+	}
+	// The second line is the snippet, with the query's words marked.
+	if !strings.Contains(lines[1], "[planet]") || !strings.Contains(lines[1], "[closest]") {
+		t.Fatalf("snippet = %q", lines[1])
 	}
 	if !strings.Contains(stderr.String(), "1 results in") {
 		t.Fatalf("stderr = %q", stderr.String())
@@ -177,5 +181,30 @@ func TestIndexWritesSegmentsAndSearchReadsThem(t *testing.T) {
 	stderr.Reset()
 	if code := run([]string{"index", "-in", recs, "-out", one}, &stdout, &stderr); code != 1 {
 		t.Fatalf("indexing into an existing directory: exit %d, want 1", code)
+	}
+}
+
+func TestSearchBooleanAndPhraseFromTheCommandLine(t *testing.T) {
+	idx := buildFromMini(t)
+	for _, c := range []struct {
+		args []string
+		want int
+	}{
+		{[]string{"-snippet", "0", "planet", "-mercury"}, 0},
+		{[]string{"-snippet", "0", "planet", "AND", "closest"}, 1},
+		{[]string{"-snippet", "0", `"closest to the sun"`}, 1},
+	} {
+		var stdout, stderr bytes.Buffer
+		args := append([]string{"search", "-index", idx}, c.args...)
+		if code := run(args, &stdout, &stderr); code != 0 {
+			t.Fatalf("%v: exit %d: %s", c.args, code, stderr.String())
+		}
+		got := 0
+		if out := strings.TrimSpace(stdout.String()); out != "" {
+			got = len(strings.Split(out, "\n"))
+		}
+		if got != c.want {
+			t.Fatalf("%v: %d results, want %d: %q", c.args, got, c.want, stdout.String())
+		}
 	}
 }

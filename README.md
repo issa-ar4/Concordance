@@ -24,6 +24,8 @@ A search engine over English Wikipedia, written in Go with a little Python. It r
 
 - Phrase queries: words in double quotes must appear in that order. Every posting already stores the positions of its term in the article, and the analyzer keeps a gap where it drops a stopword, so "tower of london" matches "the Tower of London" but not "Tower London". A phrase is found by walking its terms' postings together and comparing positions only in articles that hold every word, and it is scored like one term whose frequency is the number of times the phrase occurs. A test checks phrase matching against a brute-force scan of 200 random articles.
 
+- Query language and snippets: words, "quoted phrases", AND, OR (also what a space means), a minus sign to exclude a word, phrase or group, and parentheses. AND binds tighter than OR, as in most search engines, and only capitalized AND and OR are operators. A query parses into a small tree of term, phrase and boolean nodes that is evaluated per segment. Each result comes with a snippet: the 30-word window of the article holding the most distinct query words, with those words marked (`[planet]` in the terminal, byte ranges in `-json` output so a web page can bold them). Matching is done after stemming, so a query for "planet" marks "planets". To make snippets possible, segments now keep each article's text too, decoded only for the results shown.
+
 - Memory-mapped reads and background merging: segments are opened with `mmap`, so the postings, which are most of an index, are read from disk only as queries touch them. Merges run on a background goroutine while new documents keep arriving. An `index.Reader` hands out views of the segments live at one moment, counts who is using each segment, and unmaps it only after every view holding it is released, so a merge that deletes a segment file never pulls it out from under a running query. Tests search continuously while 300 documents are added and merged, and check the result matches indexing everything at once; a merge that fails leaves the index whole and reports the error.
 
 ```sh
@@ -31,9 +33,10 @@ concordance ingest -dump simplewiki-latest-pages-articles.xml.bz2 -out records.j
 concordance index -in records.jsonl -out wiki-index      # a directory of segments
 concordance search -index wiki-index -k 10 "closest planet to the sun"
 concordance search -index wiki-index '"tower of london" history'   # a phrase plus a loose word
+concordance search -index wiki-index '(mercury OR venus) AND atmosphere -probe'
 ```
 
-The full query parser with AND, OR and exclusions, snippets, faster top-k with WAND, meaning-based search and serving are not written yet.
+Faster top-k with WAND, meaning-based search and serving are not written yet.
 
 ## Getting the data
 

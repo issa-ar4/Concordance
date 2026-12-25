@@ -15,6 +15,9 @@ type Result struct {
 	Title string
 	URL   string
 	Score float64
+	// Snippet is set when the searcher's SnippetWords is above zero.
+	Snippet Snippet
+	text    string // the article body, kept only until its snippet is made
 }
 
 // Searcher answers queries against an index made of one or more segments.
@@ -27,6 +30,8 @@ type Searcher struct {
 	Segments []*index.Index
 	Analyzer analysis.Analyzer
 	BM25     BM25
+	// SnippetWords is the length of each result's snippet; 0 makes none.
+	SnippetWords int
 }
 
 // NewSearcher uses the default analyzer and BM25 settings, the same
@@ -35,57 +40,86 @@ func NewSearcher(segments ...*index.Index) *Searcher {
 	return &Searcher{Segments: segments, BM25: DefaultBM25}
 }
 
-// Search returns the k best documents for query, best first. The query is
-// analyzed exactly like the documents. Words in double quotes form a phrase
-// that must appear in that order; other words match on their own. A document
-// matches if it holds any loose term or any phrase, and its score is the sum
-// of BM25 over the distinct loose terms it holds plus each phrase it holds.
-// A word typed twice counts once.
-//
-// A phrase is scored like one term whose frequency is the number of times
-// the phrase occurs and whose IDF is the sum of its terms' IDFs, which is how
-// Lucene scores phrases.
+// Search returns the k best documents for query, best first. See query.go
+// for the syntax. An article's score is the sum of BM25 over the matching
+// clauses it holds: each distinct term, and each phrase scored like one
+// term whose frequency is the number of times the phrase occurs and whose
+// IDF is the sum of its terms' IDFs, which is how Lucene scores phrases.
+// Excluded clauses only filter; they add nothing to the score.
 func (s *Searcher) Search(query string, k int) ([]Result, error) {
-	if k <= 0 {
+	return s.SearchQuery(Parse(s.Analyzer, query), k)
+}
+
+// SearchQuery runs an already parsed query.
+func (s *Searcher) SearchQuery(q Query, k int) ([]Result, error) {
+	if k <= 0 || q == nil {
 		return nil, nil
 	}
 	st := s.stats()
-	scores := map[uint32]float64{}
-	loose, quoted := splitQuery(query)
-	seen := map[string]bool{}
-	for _, term := range s.Analyzer.Terms(loose) {
-		if seen[term] {
-			continue
-		}
-		seen[term] = true
-		if err := s.scoreTerm(term, st, scores); err != nil {
-			return nil, err
+	scores, err := s.eval(q, st)
+	if err != nil {
+		return nil, err
+	}
+	results := s.top(scores, st.bases, k)
+	if s.SnippetWords > 0 {
+		terms := HighlightTerms(q)
+		for i := range results {
+			results[i].Snippet = MakeSnippet(s.Analyzer, results[i].text, terms, s.SnippetWords)
+			results[i].text = ""
 		}
 	}
-	for _, text := range quoted {
-		p := ParsePhrase(s.Analyzer, text)
-		switch {
-		case len(p.Terms) == 0:
-			continue
-		case len(p.Terms) == 1:
-			// A one-word phrase is just that word.
-			if !seen[p.Terms[0]] {
-				seen[p.Terms[0]] = true
-				if err := s.scoreTerm(p.Terms[0], st, scores); err != nil {
-					return nil, err
-				}
-			}
-		default:
-			if seen[p.String()] {
-				continue
-			}
-			seen[p.String()] = true
-			if err := s.scorePhrase(p, st, scores); err != nil {
+	return results, nil
+}
+
+// eval returns every matching document with its score. Keys are global
+// document numbers.
+func (s *Searcher) eval(q Query, st stats) (map[uint32]float64, error) {
+	switch q := q.(type) {
+	case TermQuery:
+		scores := map[uint32]float64{}
+		return scores, s.scoreTerm(q.Term, st, scores)
+	case PhraseQuery:
+		scores := map[uint32]float64{}
+		return scores, s.scorePhrase(q.Phrase, st, scores)
+	case BoolQuery:
+		var out map[uint32]float64
+		for i, c := range q.Should {
+			m, err := s.eval(c, st)
+			if err != nil {
 				return nil, err
 			}
+			switch {
+			case i == 0:
+				out = m
+			case q.Must:
+				for d, sc := range out {
+					if add, ok := m[d]; ok {
+						out[d] = sc + add
+					} else {
+						delete(out, d)
+					}
+				}
+			default:
+				for d, sc := range m {
+					out[d] += sc
+				}
+			}
 		}
+		if out == nil {
+			return map[uint32]float64{}, nil
+		}
+		for _, c := range q.MustNot {
+			m, err := s.eval(c, st)
+			if err != nil {
+				return nil, err
+			}
+			for d := range m {
+				delete(out, d)
+			}
+		}
+		return out, nil
 	}
-	return s.top(scores, st.bases, k), nil
+	return nil, fmt.Errorf("search: unknown query type %T", q)
 }
 
 // stats are the whole-index numbers every score uses.
@@ -178,7 +212,7 @@ func (s *Searcher) top(scores map[uint32]float64, bases []uint32, k int) []Resul
 		seg := sort.Search(len(bases), func(j int) bool { return bases[j] > h.Doc }) - 1
 		x, local := s.Segments[seg], h.Doc-bases[seg]
 		st := x.Stored(local)
-		out[i] = Result{Doc: h.Doc, ID: x.ID(local), Title: st.Title, URL: st.URL, Score: h.Score}
+		out[i] = Result{Doc: h.Doc, ID: x.ID(local), Title: st.Title, URL: st.URL, Score: h.Score, text: st.Text}
 	}
 	return out
 }

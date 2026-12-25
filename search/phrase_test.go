@@ -38,16 +38,6 @@ func TestParsePhraseKeepsStopwordGaps(t *testing.T) {
 	}
 }
 
-func TestSplitQuery(t *testing.T) {
-	loose, phrases := splitQuery(`bridge "tower of london" old "new york`)
-	if strings.Fields(loose)[0] != "bridge" || strings.Fields(loose)[1] != "old" || len(strings.Fields(loose)) != 2 {
-		t.Fatalf("loose = %q", loose)
-	}
-	if !slices.Equal(phrases, []string{"tower of london", "new york"}) {
-		t.Fatalf("phrases = %q", phrases)
-	}
-}
-
 func ids(results []Result) []uint64 {
 	out := make([]uint64, len(results))
 	for i, r := range results {

@@ -1,5 +1,7 @@
 package index
 
+import "encoding/binary"
+
 // Index is an inverted index held in memory: the term dictionary, every
 // postings list encoded back to back in one byte slice, and per-document
 // external IDs and lengths.
@@ -10,6 +12,12 @@ type Index struct {
 	lengths     []uint32
 	stored      []Stored
 	totalLength uint64
+	// A decoded segment leaves stored fields encoded where they are and
+	// decodes one document's when asked: with article text kept for
+	// snippets, decoding every one up front would copy the whole corpus
+	// into memory.
+	storedData   []byte
+	storedStarts []byte
 }
 
 // Stored is what the index keeps of a document besides its terms, to show in
@@ -17,6 +25,7 @@ type Index struct {
 type Stored struct {
 	Title string
 	URL   string
+	Text  string // the article body, for snippets
 }
 
 // Docs is the number of documents.
@@ -58,4 +67,11 @@ func (x *Index) TotalLength() uint64 { return x.totalLength }
 func (x *Index) PostingsSize() int { return len(x.postings) }
 
 // Stored returns document number doc's stored fields.
-func (x *Index) Stored(doc uint32) Stored { return x.stored[doc] }
+func (x *Index) Stored(doc uint32) Stored {
+	if x.stored != nil {
+		return x.stored[doc]
+	}
+	at := binary.LittleEndian.Uint64(x.storedStarts[8*doc:])
+	s, _ := readStored(x.storedData[at:])
+	return s
+}

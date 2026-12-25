@@ -32,15 +32,15 @@ func (b *Builder) Add(id uint64, text string) (uint32, error) {
 	return b.AddTokens(id, b.analyzer.Analyze(text))
 }
 
-// AddDocument indexes text like Add and keeps the title and URL as stored
-// fields, returned with search results. The title is indexed along with the
+// AddDocument indexes text like Add and keeps the title, URL and text as
+// stored fields, returned with search results and used for snippets. The title is indexed along with the
 // text, so an article can be found by its own name.
 func (b *Builder) AddDocument(id uint64, title, url, text string) (uint32, error) {
 	doc, err := b.AddTokens(id, b.analyzer.Analyze(title+"\n\n"+text))
 	if err != nil {
 		return 0, err
 	}
-	b.stored[doc] = Stored{Title: title, URL: url}
+	b.stored[doc] = Stored{Title: title, URL: url, Text: text}
 	return doc, nil
 }
 
