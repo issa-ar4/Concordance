@@ -32,6 +32,11 @@ type Searcher struct {
 	BM25     BM25
 	// SnippetWords is the length of each result's snippet; 0 makes none.
 	SnippetWords int
+	// Exhaustive turns WAND off, scoring every matching document. The
+	// results are the same; it is for benchmarks and tests.
+	Exhaustive bool
+
+	bounds bounds
 }
 
 // NewSearcher uses the default analyzer and BM25 settings, the same
@@ -52,15 +57,36 @@ func (s *Searcher) Search(query string, k int) ([]Result, error) {
 
 // SearchQuery runs an already parsed query.
 func (s *Searcher) SearchQuery(q Query, k int) ([]Result, error) {
+	results, _, err := s.SearchWithStats(q, k)
+	return results, err
+}
+
+// SearchWithStats is SearchQuery that also says how much work WAND did; the
+// stats are zero when the query took the exhaustive path.
+func (s *Searcher) SearchWithStats(q Query, k int) ([]Result, WANDStats, error) {
+	var ws WANDStats
 	if k <= 0 || q == nil {
-		return nil, nil
+		return nil, ws, nil
 	}
 	st := s.stats()
-	scores, err := s.eval(q, st)
-	if err != nil {
-		return nil, err
+	var top *TopK
+	if terms, ok := wandTerms(q); ok && !s.Exhaustive {
+		t, stats, err := s.wand(terms, k, st)
+		if err != nil {
+			return nil, ws, err
+		}
+		top, ws = t, stats
+	} else {
+		scores, err := s.eval(q, st)
+		if err != nil {
+			return nil, ws, err
+		}
+		top = NewTopK(k)
+		for d, sc := range scores {
+			top.Push(Hit{Doc: d, Score: sc})
+		}
 	}
-	results := s.top(scores, st.bases, k)
+	results := s.results(top.Results(), st.bases)
 	if s.SnippetWords > 0 {
 		terms := HighlightTerms(q)
 		for i := range results {
@@ -68,7 +94,7 @@ func (s *Searcher) SearchQuery(q Query, k int) ([]Result, error) {
 			results[i].text = ""
 		}
 	}
-	return results, nil
+	return results, ws, nil
 }
 
 // eval returns every matching document with its score. Keys are global
@@ -200,13 +226,8 @@ func (s *Searcher) scorePhrase(p Phrase, st stats, scores map[uint32]float64) er
 	return nil
 }
 
-// top keeps the k best-scoring documents and looks up what to show for them.
-func (s *Searcher) top(scores map[uint32]float64, bases []uint32, k int) []Result {
-	top := NewTopK(k)
-	for d, sc := range scores {
-		top.Push(Hit{Doc: d, Score: sc})
-	}
-	hits := top.Results()
+// results looks up what to show for each hit.
+func (s *Searcher) results(hits []Hit, bases []uint32) []Result {
 	out := make([]Result, len(hits))
 	for i, h := range hits {
 		seg := sort.Search(len(bases), func(j int) bool { return bases[j] > h.Doc }) - 1

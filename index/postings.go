@@ -63,6 +63,10 @@ type PostingsReader struct {
 	doc       uint32
 	started   bool
 	positions []uint32
+	posData   []byte // the current document's encoded positions
+	freq      int
+	decoded   bool // positions holds posData decoded
+	done      bool // Next has returned false
 	err       error
 }
 
@@ -86,6 +90,18 @@ func (r *PostingsReader) Len() int { return r.remaining }
 // Next moves to the next document and reports whether there was one. After
 // it returns false, Err says whether the list ended cleanly.
 func (r *PostingsReader) Next() bool {
+	if r.next() {
+		return true
+	}
+	r.done = true
+	return false
+}
+
+// Done reports whether the reader has gone past its last posting, or
+// stopped on an error.
+func (r *PostingsReader) Done() bool { return r.done }
+
+func (r *PostingsReader) next() bool {
 	if r.err != nil || r.remaining == 0 {
 		return false
 	}
@@ -107,20 +123,21 @@ func (r *PostingsReader) Next() bool {
 	}
 	r.doc += uint32(delta)
 	r.started = true
-	r.positions = r.positions[:0]
-	var pos uint64
+	// Positions are skipped here and decoded only if asked for: most
+	// postings a query reads only need the document and the frequency.
+	r.posData, r.freq = r.data, int(freq)
 	for i := uint64(0); i < freq; i++ {
-		gap, err := r.read()
-		if err != nil {
+		n := 0
+		for n < len(r.data) && r.data[n]&0x80 != 0 {
+			n++
+		}
+		if n >= len(r.data) || n >= MaxVarintLen {
+			r.err = fmt.Errorf("%w: position %d of doc %d is cut short", ErrCorrupt, i, r.doc)
 			return false
 		}
-		if i > 0 && gap == 0 || pos+gap > math.MaxUint32 {
-			r.err = fmt.Errorf("%w: bad position gap %d in doc %d", ErrCorrupt, gap, r.doc)
-			return false
-		}
-		pos += gap
-		r.positions = append(r.positions, uint32(pos))
+		r.data = r.data[n+1:]
 	}
+	r.decoded = false
 	r.remaining--
 	return true
 }
@@ -140,10 +157,50 @@ func (r *PostingsReader) Doc() uint32 { return r.doc }
 
 // Positions are the term's positions in the current document. The slice is
 // reused by the next call to Next.
-func (r *PostingsReader) Positions() []uint32 { return r.positions }
+// Positions returns the current document's positions, decoding them on the
+// first call for this document. The slice is reused by the next call to
+// Next. If the positions are corrupt it returns nil and Err reports why.
+func (r *PostingsReader) Positions() []uint32 {
+	if r.decoded {
+		return r.positions
+	}
+	r.decoded = true
+	r.positions = r.positions[:0]
+	data := r.posData
+	var pos uint64
+	for i := 0; i < r.freq; i++ {
+		gap, n, err := Uvarint(data)
+		if err != nil || i > 0 && gap == 0 || pos+gap > math.MaxUint32 {
+			r.err = fmt.Errorf("%w: bad position gap in doc %d", ErrCorrupt, r.doc)
+			r.positions = nil
+			return nil
+		}
+		data = data[n:]
+		pos += gap
+		r.positions = append(r.positions, uint32(pos))
+	}
+	return r.positions
+}
+
+// Freq is how many times the term occurs in the current document.
+func (r *PostingsReader) Freq() int { return r.freq }
+
+// Advance moves to the first document at or after target and reports
+// whether there is one. It never moves backwards: if the reader is already
+// at or past target it stays put.
+func (r *PostingsReader) Advance(target uint32) bool {
+	if r.started && r.doc >= target && r.err == nil {
+		return true
+	}
+	for r.Next() {
+		if r.doc >= target {
+			return true
+		}
+	}
+	return false
+}
 
 // Freq is how often the term occurs in the current document.
-func (r *PostingsReader) Freq() int { return len(r.positions) }
 
 // Err is the decoding error that stopped Next, if any.
 func (r *PostingsReader) Err() error { return r.err }
@@ -157,7 +214,11 @@ func DecodePostings(data []byte) ([]Posting, error) {
 	}
 	list := make([]Posting, 0, r.Len())
 	for r.Next() {
-		list = append(list, Posting{Doc: r.Doc(), Positions: append([]uint32(nil), r.Positions()...)})
+		positions := r.Positions()
+		if positions == nil {
+			return nil, r.Err()
+		}
+		list = append(list, Posting{Doc: r.Doc(), Positions: append([]uint32(nil), positions...)})
 	}
 	if r.Err() != nil {
 		return nil, r.Err()

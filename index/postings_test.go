@@ -170,3 +170,33 @@ func FuzzDecodePostings(f *testing.F) {
 		}
 	})
 }
+
+func TestAdvanceDoneAndLazyPositions(t *testing.T) {
+	var list []Posting
+	for d := uint32(0); d < 50; d += 5 {
+		list = append(list, Posting{Doc: d, Positions: []uint32{d, d + 3, d + 9}})
+	}
+	data, err := EncodePostings(nil, list)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r, err := NewPostingsReader(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !r.Advance(12) || r.Doc() != 15 || r.Freq() != 3 {
+		t.Fatalf("Advance(12) at doc %d freq %d", r.Doc(), r.Freq())
+	}
+	if !r.Advance(15) || r.Doc() != 15 {
+		t.Fatal("Advance to the current document moved the reader")
+	}
+	if got := r.Positions(); len(got) != 3 || got[0] != 15 || got[2] != 24 {
+		t.Fatalf("positions %v", got)
+	}
+	if !r.Advance(40) || r.Doc() != 40 || r.Done() {
+		t.Fatal("Advance(40)")
+	}
+	if r.Advance(46) || !r.Done() || r.Err() != nil {
+		t.Fatal("advancing past the end should leave the reader done without an error")
+	}
+}

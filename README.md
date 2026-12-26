@@ -36,7 +36,17 @@ concordance search -index wiki-index '"tower of london" history'   # a phrase pl
 concordance search -index wiki-index '(mercury OR venus) AND atmosphere -probe'
 ```
 
-Faster top-k with WAND, meaning-based search and serving are not written yet.
+- WAND: a query of plain words skips documents that can't make the top k. Each term's highest possible score in a segment is worked out once and cached; with the k-th best score so far as a threshold, the postings lists jump past every document whose terms together couldn't beat it, and only the rest are scored. Results are identical to scoring everything, down to the last bit of every score, which a test checks over 150 queries on a corpus split into five segments. Phrases, AND and exclusions still score every match.
+- Latency benchmark: `bench/latency` times queries with WAND and without, checks both return the same results for every query, and records p50, p95, p99 and mean latency in [bench/RESULTS.md](bench/RESULTS.md):
+
+```sh
+go run ./bench/latency -synthetic                      # 200,000 synthetic documents
+go run ./bench/latency -index wiki-index -queries queries.txt
+```
+
+On the synthetic corpus WAND scores about 1,400 documents per query instead of 24,600 and cuts mean latency from 2.79 ms to 0.42 ms (p99 from 21.4 ms to 2.4 ms). The synthetic corpus stands in for Wikipedia, whose dump the build machine can't download; the Simple English Wikipedia run is listed in RESULTS.md to do on a local machine.
+
+Block-max WAND, meaning-based search and serving are not written yet.
 
 ## Getting the data
 
@@ -63,7 +73,7 @@ golangci-lint run ./...   # optional locally; CI runs it on every push
 - [x] 1. Foundations: CI, streaming dump reader, wikitext cleaner
 - [x] 2. Text analysis: tokenizer, stopwords, Porter stemmer
 - [x] 3. First index: single segment, varint postings, BM25, CLI
-- [ ] 4. Real index: segments, merging, mmap, phrases, query parser, snippets
+- [x] 4. Real index: segments, merging, mmap, phrases, query parser, snippets
 - [ ] 5. Speed: WAND and block-max WAND
 - [ ] 6. Meaning-based search: embeddings, HNSW, hybrid fusion, Natural Questions eval
 - [ ] 7. Serving: HTTP API, demo page, load generator
