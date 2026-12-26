@@ -22,7 +22,7 @@ WAND's mean latency is 0.15x the exhaustive path's (6.7x faster).
 Not run yet. The build machine can't download from dumps.wikimedia.org, so this run has to happen on a local machine:
 
 ```sh
-go run ./cmd/concordance ingest -in simplewiki-latest-pages-articles.xml.bz2 -out simplewiki.jsonl
+go run ./cmd/concordance ingest -dump simplewiki-latest-pages-articles.xml.bz2 -out simplewiki.jsonl
 go run ./cmd/concordance index -in simplewiki.jsonl -out wiki-index
 go run ./bench/latency -index wiki-index -queries queries.txt -record "Query latency before and after WAND, Simple English Wikipedia"
 ```
