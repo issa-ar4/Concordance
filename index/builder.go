@@ -108,7 +108,7 @@ func (b *Builder) Build() (*Index, error) {
 		list := b.postings[t]
 		start := len(idx.postings)
 		var err error
-		idx.postings, err = EncodePostings(idx.postings, list)
+		idx.postings, err = EncodePostings(idx.postings, list, idx.Length)
 		if err != nil {
 			return nil, fmt.Errorf("term %q: %w", t, err)
 		}

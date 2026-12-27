@@ -40,6 +40,7 @@ type options struct {
 	synthetic                              bool
 	docs, vocab, meanLen, perSegment       int
 	nQueries, k, rounds                    int
+	postingsBytes                          int // filled in after loading
 	seed                                   uint64
 }
 
@@ -87,11 +88,16 @@ func run(args []string, stdout io.Writer) error {
 		return err
 	}
 	defer done()
+	for _, x := range segments {
+		o.postingsBytes += x.PostingsSize()
+	}
 	queries, err := loadQueries(o, words)
 	if err != nil {
 		return err
 	}
 	wand := search.NewSearcher(segments...)
+	wand.PlainWAND = true
+	bmw := search.NewSearcher(segments...)
 	full := search.NewSearcher(segments...)
 	full.Exhaustive = true
 
@@ -99,10 +105,14 @@ func run(args []string, stdout io.Writer) error {
 	for i, q := range queries {
 		parsed[i] = search.Parse(wand.Analyzer, q)
 	}
-	// Warm up both, and check they agree on every query.
+	// Warm up all three, and check they agree on every query.
 	matching := 0
 	for i, q := range parsed {
 		a, _, err := wand.SearchWithStats(q, o.k)
+		if err != nil {
+			return err
+		}
+		c, _, err := bmw.SearchWithStats(q, o.k)
 		if err != nil {
 			return err
 		}
@@ -110,8 +120,8 @@ func run(args []string, stdout io.Writer) error {
 		if err != nil {
 			return err
 		}
-		if fmt.Sprint(a) != fmt.Sprint(b) {
-			return fmt.Errorf("query %q: WAND and exhaustive results differ", queries[i])
+		if fmt.Sprint(a) != fmt.Sprint(b) || fmt.Sprint(c) != fmt.Sprint(b) {
+			return fmt.Errorf("query %q: WAND, block-max WAND and exhaustive results differ", queries[i])
 		}
 		matching += countMatching(full, q, segments)
 	}
@@ -119,7 +129,7 @@ func run(args []string, stdout io.Writer) error {
 	for _, m := range []struct {
 		name string
 		s    *search.Searcher
-	}{{"exhaustive", full}, {"WAND", wand}} {
+	}{{"exhaustive", full}, {"WAND", wand}, {"block-max WAND", bmw}} {
 		r := modeResult{name: m.name}
 		scored := 0
 		for round := 0; round < o.rounds; round++ {
@@ -232,6 +242,8 @@ func markdown(o options, describe string, nq int, results []modeResult, args []s
 	fmt.Fprintf(&b, "- Machine: %s\n", machine())
 	fmt.Fprintf(&b, "- Command: `go run ./bench/latency %s`\n", shellJoin(args))
 	fmt.Fprintf(&b, "- Data: %s\n", describe)
+	fmt.Fprintf(&b, "- Postings: %.1f MB, block-packed with a skip table (segment format %d)\n",
+		float64(o.postingsBytes)/1e6, index.SegmentVersion)
 	fmt.Fprintf(&b, "- Queries: %d, top %d each, %d timed rounds after one warm-up, one at a time\n\n", nq, o.k, o.rounds)
 	b.WriteString("| mode | p50 (ms) | p95 (ms) | p99 (ms) | mean (ms) | documents scored per query |\n")
 	b.WriteString("|---|---|---|---|---|---|\n")
@@ -248,10 +260,16 @@ func markdown(o options, describe string, nq int, results []modeResult, args []s
 		fmt.Fprintf(&b, "| %s | %s | %s | %s | %s | %.0f |\n", r.name,
 			ms(percentile(s, 0.5)), ms(percentile(s, 0.95)), ms(percentile(s, 0.99)), ms(mean), r.scored)
 	}
-	if len(means) == 2 && means[1] > 0 {
-		fmt.Fprintf(&b, "\nWAND's mean latency is %.2fx the exhaustive path's (%.1fx faster).\n",
+	if len(means) >= 2 && means[1] > 0 {
+		fmt.Fprintf(&b, "\nWAND's mean latency is %.2fx the exhaustive path's (%.1fx faster).",
 			float64(means[1])/float64(means[0]), float64(means[0])/float64(means[1]))
 	}
+	if len(means) >= 3 && means[2] > 0 {
+		fmt.Fprintf(&b, " Block-max WAND's is %.2fx plain WAND's (%.1fx faster) and %.1fx faster than exhaustive.",
+			float64(means[2])/float64(means[1]), float64(means[1])/float64(means[2]),
+			float64(means[0])/float64(means[2]))
+	}
+	b.WriteString("\n")
 	b.WriteString("\n")
 	return b.String()
 }

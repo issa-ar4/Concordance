@@ -15,7 +15,7 @@ func TestSmallRunAndRecord(t *testing.T) {
 	if err := run(args, &out); err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"| exhaustive |", "| WAND |", "3 segment(s)"} {
+	for _, want := range []string{"| exhaustive |", "| WAND |", "| block-max WAND |", "3 segment(s)", "Postings:"} {
 		if !strings.Contains(out.String(), want) {
 			t.Fatalf("output lacks %q:\n%s", want, out.String())
 		}

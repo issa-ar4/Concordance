@@ -28,3 +28,21 @@ go run ./bench/latency -index wiki-index -queries queries.txt -record "Query lat
 ```
 
 `queries.txt` holds one query per line. This note can be deleted once the section is recorded.
+## Query latency, block-max WAND against WAND and exhaustive, synthetic corpus of 200,000 documents
+
+- Date: 2026-12-27 20:34 UTC
+- Machine: linux/amd64; cpu Intel(R) Xeon(R) Processor @ 2.30GHz, 4 threads; ram 16 GiB; go1.24.7
+- Command: `go run ./bench/latency -synthetic -record 'Query latency, block-max WAND against WAND and exhaustive, synthetic corpus of 200,000 documents'`
+- Data: synthetic: 200000 documents of 120 words on average, 100000 distinct words (Zipf exponent 1.1), 4 segment(s), built in 10s
+- Postings: 56.9 MB, block-packed with a skip table (segment format 3)
+- Queries: 500, top 10 each, 3 timed rounds after one warm-up, one at a time
+
+| mode | p50 (ms) | p95 (ms) | p99 (ms) | mean (ms) | documents scored per query |
+|---|---|---|---|---|---|
+| exhaustive | 1.285 | 10.080 | 21.046 | 2.759 | 24566 |
+| WAND | 0.149 | 0.414 | 0.519 | 0.185 | 1357 |
+| block-max WAND | 0.152 | 0.380 | 0.505 | 0.182 | 809 |
+
+WAND's mean latency is 0.07x the exhaustive path's (14.9x faster). Block-max WAND's is 0.99x plain WAND's (1.0x faster) and 15.1x faster than exhaustive.
+
+The step 13 run above was on the old varint postings (70.1 MB on this corpus); this one is on block-packed postings (56.9 MB). Plain WAND's mean went from 0.417 ms to 0.185 ms because skipping now jumps whole blocks. Block-max WAND scores 40% fewer documents than plain WAND but runs at about the same speed here, since block bounds on random-word documents sit close to the whole-segment bounds.

@@ -152,7 +152,7 @@ func readFooter(t *testing.T, data []byte) segmentFooter {
 
 func TestSegmentHeaderBytes(t *testing.T) {
 	data := EncodeSegment(sampleIndex(t))
-	want := append([]byte("CNCDSEG\x00"), 2, 0, 0, 0)
+	want := append([]byte("CNCDSEG\x00"), 3, 0, 0, 0)
 	if !bytes.Equal(data[:headerSize], want) {
 		t.Fatalf("header % x, want % x", data[:headerSize], want)
 	}
@@ -183,7 +183,7 @@ func TestTruncatedSegmentsAreRefused(t *testing.T) {
 
 func TestOtherVersionIsRefused(t *testing.T) {
 	data := EncodeSegment(sampleIndex(t))
-	for _, v := range []uint32{1, 3} {
+	for _, v := range []uint32{1, 2, 4} {
 		bad := bytes.Clone(data)
 		binary.LittleEndian.PutUint32(bad[len(segmentMagic):], v)
 		if _, err := DecodeSegment(bad); err == nil || !errors.Is(err, ErrBadSegment) {

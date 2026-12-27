@@ -35,6 +35,9 @@ type Searcher struct {
 	// Exhaustive turns WAND off, scoring every matching document. The
 	// results are the same; it is for benchmarks and tests.
 	Exhaustive bool
+	// PlainWAND turns off block-max WAND's per-block bounds and uses only
+	// each term's bound for the whole segment, for comparison.
+	PlainWAND bool
 
 	bounds bounds
 }

@@ -62,7 +62,7 @@ func Merge(xs ...*Index) (*Index, error) {
 		}
 		start := len(out.postings)
 		var err error
-		if out.postings, err = EncodePostings(out.postings, list); err != nil {
+		if out.postings, err = EncodePostings(out.postings, list, out.Length); err != nil {
 			return nil, fmt.Errorf("index: merging %q: %w", term, err)
 		}
 		out.dict.terms = append(out.dict.terms, term)

@@ -46,7 +46,12 @@ go run ./bench/latency -index wiki-index -queries queries.txt
 
 On the synthetic corpus WAND scores about 1,400 documents per query instead of 24,600 and cuts mean latency from 2.79 ms to 0.42 ms (p99 from 21.4 ms to 2.4 ms). The synthetic corpus stands in for Wikipedia, whose dump the build machine can't download; the Simple English Wikipedia run is listed in RESULTS.md to do on a local machine.
 
-Block-max WAND, meaning-based search and serving are not written yet.
+- Block-packed postings: each term's postings are stored in blocks of 128 documents. A block's document gaps and frequencies are packed at the bit width its largest value needs, and positions follow in their own section so queries that don't need them never decode them. A skip table in front gives each block's last document, so jumping ahead skips whole blocks without decoding them. It also gives each block's impacts: the (frequency, length) pairs that no other document in the block beats on both, from which the block's highest possible BM25 score follows exactly for any k1 and b. On the synthetic corpus the postings shrank from 70.1 MB to 56.9 MB. A fuzz test feeds the decoder arbitrary bytes.
+- Block-max WAND: after WAND picks a pivot document, the block bounds of the terms involved are added up. If they can't beat the k-th score, every cursor jumps past the end of the shortest of those blocks at once. Results are still identical to scoring everything, which tests check against plain WAND and the exhaustive path.
+
+With blocks, plain WAND got faster on its own, from 0.42 ms to 0.19 ms mean, because each jump skips whole blocks. Block-max WAND scores 40% fewer documents than plain WAND (809 against 1,357 per query) but takes about the same time on this corpus, 0.18 ms, with p95 8% lower. Every synthetic document is random words, so block maxima sit close to the whole-segment maxima and there is little to skip; real text, where a few documents are far more relevant than the rest, is where the block bounds should pay. The Wikipedia run will tell.
+
+Meaning-based search and serving are not written yet.
 
 ## Getting the data
 
@@ -74,7 +79,7 @@ golangci-lint run ./...   # optional locally; CI runs it on every push
 - [x] 2. Text analysis: tokenizer, stopwords, Porter stemmer
 - [x] 3. First index: single segment, varint postings, BM25, CLI
 - [x] 4. Real index: segments, merging, mmap, phrases, query parser, snippets
-- [ ] 5. Speed: WAND and block-max WAND
+- [x] 5. Speed: WAND and block-max WAND
 - [ ] 6. Meaning-based search: embeddings, HNSW, hybrid fusion, Natural Questions eval
 - [ ] 7. Serving: HTTP API, demo page, load generator
 - [ ] 8. Full English Wikipedia (run locally)

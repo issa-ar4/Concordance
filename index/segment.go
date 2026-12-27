@@ -22,7 +22,9 @@ import (
 //	stored   per document: varint title length, title, varint URL length, URL,
 //	         varint text length, text
 //
-// Version 2 added the text. Version 1 segments are refused; rebuild them.
+// Version 2 added the text; version 3 changed postings to bit-packed blocks
+// with a skip table (see EncodePostings). Older segments are refused; rebuild
+// them.
 //	starts   uint64 offset of each document's stored fields within stored
 //	footer   see segmentFooter, then a CRC-32C of every byte before it, then
 //	         the magic again
@@ -41,9 +43,12 @@ import (
 // section without scanning. The checksum covers the whole file, so a torn or
 // corrupted write is caught before anything is decoded.
 
+// SegmentVersion is the segment format this build writes and reads.
+const SegmentVersion = 3
+
 const (
 	segmentMagic   = "CNCDSEG\x00"
-	segmentVersion = 2
+	segmentVersion = SegmentVersion
 	headerSize     = len(segmentMagic) + 4
 )
 

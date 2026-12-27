@@ -2,6 +2,7 @@ package search
 
 import (
 	"fmt"
+	"math"
 	"slices"
 	"sync"
 
@@ -20,6 +21,18 @@ import (
 // threshold, because only the terms before the pivot could be in it. So
 // those cursors jump straight to the pivot's document, and only a document
 // that every cursor up to the pivot agrees on is scored in full.
+//
+// Block-max WAND (Ding and Suel, SIGIR 2011) adds a second check. The
+// postings are stored in blocks of 128, and the skip table gives each
+// block's impacts, from which the highest score any document in the block
+// can get follows exactly. Once WAND has picked a
+// pivot document, the block bounds of the terms up to the pivot, at that
+// document, are added up. If even that sum can't beat the threshold, no
+// document up to the end of the shortest of those blocks can, so every one
+// of those cursors jumps past it in one go, without decoding the blocks in
+// between. The whole-segment bounds are loose for common terms, whose best
+// document scores far above a typical one; block bounds are much tighter,
+// which is where the extra skipping comes from.
 //
 // It applies to queries that are a single term or an OR of terms, the
 // common case and the one a plain search box produces. Phrases, AND and
@@ -62,7 +75,7 @@ type boundKey struct {
 
 // bounds caches each term's highest score per segment. Working one out reads
 // the term's whole postings list once; after that every query reuses it.
-// A later step stores these maxima in the index itself, per block.
+// Per-block maxima are in the postings themselves (PostingsReader.BlockMax).
 type bounds struct {
 	mu sync.Mutex
 	m  map[boundKey]float64
@@ -87,9 +100,7 @@ func (s *Searcher) upperBound(x *index.Index, term string, idf float64, st stats
 	if err := r.Err(); err != nil {
 		return 0, err
 	}
-	// The sum of bounds and the sum of scores are added in different
-	// orders, so allow for a few units of rounding.
-	best = best*(1+1e-12) + 1e-300
+	best = slack(best)
 	s.bounds.mu.Lock()
 	if s.bounds.m == nil {
 		s.bounds.m = map[boundKey]float64{}
@@ -104,6 +115,31 @@ type cursor struct {
 	idf   float64
 	bound float64
 	order int // the term's place in the query
+
+	// The block bound last worked out, good for documents up to blockLast.
+	// Pivots move forward, so most checks reuse it.
+	blockLast  uint32
+	blockBest  float64
+	blockEnded bool // the list ends before the last document asked about
+	blockKnown bool
+}
+
+// blockBound is the most c's term can add to doc's score, and the last
+// document its block covers; ok is false if the list ends before doc.
+func (s *Searcher) blockBound(c *cursor, doc uint32, avg float64) (best float64, last uint32, ok bool) {
+	if c.blockKnown && (c.blockEnded || doc <= c.blockLast) {
+		return c.blockBest, c.blockLast, !c.blockEnded
+	}
+	last, impacts, ok := c.r.BlockMax(doc)
+	c.blockKnown, c.blockEnded, c.blockLast, c.blockBest = true, !ok, last, 0
+	if !ok {
+		return 0, 0, false
+	}
+	for _, im := range impacts {
+		c.blockBest = max(c.blockBest, s.BM25.TermScore(c.idf, int(im.Freq), im.Len, avg))
+	}
+	c.blockBest = slack(c.blockBest)
+	return c.blockBest, last, true
 }
 
 // WANDStats counts what a WAND search did, for benchmarks and tests.
@@ -111,7 +147,14 @@ type WANDStats struct {
 	Scored  int // documents scored in full
 	Pivots  int // pivot selections, scored or skipped
 	Skipped int // cursor jumps past documents that couldn't make the top k
+	// BlockSkips counts pivots that the block bounds ruled out, each one a
+	// jump past the end of the shortest block involved.
+	BlockSkips int
 }
+
+// slack allows for rounding between a sum of bounds and a sum of scores,
+// which are added in different orders.
+func slack(x float64) float64 { return x*(1+1e-12) + 1e-300 }
 
 func (s *Searcher) wand(terms []string, k int, st stats) (*TopK, WANDStats, error) {
 	top := NewTopK(k)
@@ -170,6 +213,51 @@ func (s *Searcher) wand(terms []string, k int, st stats) (*TopK, WANDStats, erro
 			}
 			ws.Pivots++
 			doc := cs[pivot].r.Doc()
+			if full && !s.PlainWAND {
+				// Every cursor sitting on the pivot document counts too,
+				// or the block sum would leave out terms that are there.
+				for pivot+1 < len(cs) && cs[pivot+1].r.Doc() == doc {
+					pivot++
+				}
+				blockSum, end := 0.0, uint64(math.MaxUint32)+1
+				for _, c := range cs[:pivot+1] {
+					best, last, ok := s.blockBound(c, doc, st.avg)
+					if !ok {
+						continue // this list ends before doc
+					}
+					blockSum += best
+					end = min(end, uint64(last)+1)
+				}
+				if blockSum <= threshold {
+					// Nothing in [doc, end) can beat the threshold: only
+					// the cursors up to the pivot can be in it, each within
+					// the block it has at doc. Cursors after the pivot are
+					// further on, so the jump stops at the first of them.
+					if pivot+1 < len(cs) {
+						end = min(end, uint64(cs[pivot+1].r.Doc()))
+					}
+					ws.BlockSkips++
+					for _, c := range cs[:pivot+1] {
+						if end > math.MaxUint32 {
+							for c.r.Next() {
+							} // past the end of every block
+						} else if uint64(c.r.Doc()) < end {
+							c.r.Advance(uint32(end))
+						}
+					}
+					live := cs[:0]
+					for _, c := range cs {
+						if err := c.r.Err(); err != nil {
+							return nil, ws, err
+						}
+						if !c.r.Done() {
+							live = append(live, c)
+						}
+					}
+					cs = live
+					continue
+				}
+			}
 			if cs[0].r.Doc() == doc {
 				matched = matched[:0]
 				for _, c := range cs {

@@ -75,3 +75,51 @@ func TestWANDOnlyTakesOROfTerms(t *testing.T) {
 		}
 	}
 }
+
+// TestBlockMaxMatchesPlainWANDAndSkipsMore checks the three ways agree on
+// every query and that block bounds rule out pivots plain WAND has to score
+// or step through. The corpus spans many blocks per common term.
+func TestBlockMaxMatchesPlainWANDAndSkipsMore(t *testing.T) {
+	c, err := synth.Build(synth.Spec{Docs: 20000, Vocab: 6000, MeanLen: 60, Zipf: 1.1, Seed: 4}, 7000)
+	if err != nil {
+		t.Fatal(err)
+	}
+	bmw := NewSearcher(c.Segments...)
+	plain := NewSearcher(c.Segments...)
+	plain.PlainWAND = true
+	full := NewSearcher(c.Segments...)
+	full.Exhaustive = true
+	queries := synth.Queries(c.Words, 120, 5)
+	queries = append(queries, c.Words[0], c.Words[1]+" "+c.Words[2], c.Words[0]+" "+c.Words[0])
+	var b, p WANDStats
+	for _, q := range queries {
+		parsed := Parse(bmw.Analyzer, q)
+		for _, k := range []int{1, 10, 50} {
+			got, bs, err := bmw.SearchWithStats(parsed, k)
+			if err != nil {
+				t.Fatal(err)
+			}
+			mid, ps, err := plain.SearchWithStats(parsed, k)
+			if err != nil {
+				t.Fatal(err)
+			}
+			want, _ := full.SearchQuery(parsed, k)
+			if fmt.Sprint(got) != fmt.Sprint(want) || fmt.Sprint(mid) != fmt.Sprint(want) {
+				t.Fatalf("%q k=%d:\nblock-max %v\nWAND      %v\nexhaustive %v", q, k, got, mid, want)
+			}
+			if k == 10 {
+				b.Scored += bs.Scored
+				b.BlockSkips += bs.BlockSkips
+				p.Scored += ps.Scored
+				p.BlockSkips += ps.BlockSkips
+			}
+		}
+	}
+	if p.BlockSkips != 0 {
+		t.Fatalf("plain WAND used block bounds %d times", p.BlockSkips)
+	}
+	if b.BlockSkips == 0 || b.Scored >= p.Scored {
+		t.Fatalf("block-max scored %d (block skips %d), plain WAND scored %d", b.Scored, b.BlockSkips, p.Scored)
+	}
+	t.Logf("k=10: block-max scored %d with %d block skips, plain WAND scored %d", b.Scored, b.BlockSkips, p.Scored)
+}
