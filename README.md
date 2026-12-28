@@ -51,7 +51,17 @@ On the synthetic corpus WAND scores about 1,400 documents per query instead of 2
 
 With blocks, plain WAND got faster on its own, from 0.42 ms to 0.19 ms mean, because each jump skips whole blocks. Block-max WAND scores 40% fewer documents than plain WAND (809 against 1,357 per query) but takes about the same time on this corpus, 0.18 ms, with p95 8% lower. Every synthetic document is random words, so block maxima sit close to the whole-segment maxima and there is little to skip; real text, where a few documents are far more relevant than the rest, is where the block bounds should pay. The Wikipedia run will tell.
 
-Meaning-based search and serving are not written yet.
+- Embeddings: `scripts/embed.py` reads the records from `concordance ingest` and embeds each article's title plus its first paragraph with sentence-transformers (all-MiniLM-L6-v2 by default, 384 numbers per article, scaled to length 1 so a dot product is the cosine similarity). It writes them to one vector file in a single pass: a header with the model name and dimension, one record per article (doc ID, then the vector), and the count and a CRC-32 at the end. `vector.ReadFile` reads it back in Go and checks the checksum, that the sizes add up, that no doc ID repeats and that every number is finite. `concordance vectors` prints a file's model, size and range of vector lengths.
+
+```sh
+pip install -r scripts/requirements.txt
+python scripts/embed.py --in data/simplewiki.jsonl --out data/simplewiki.vec
+go run ./cmd/concordance vectors -in data/simplewiki.vec
+```
+
+The script was tested on a three-article sample with `--model hashing`, a stand-in encoder that only needs Python's standard library and knows shared words but not meaning. The build machine can't download the real model, so the MiniLM run over Simple English Wikipedia is a local step, like the other Wikipedia runs. Tests check that Go reads the script's output and writes it back byte for byte, that rerunning the script reproduces the committed sample file, that the embedded text stops at the first blank line and is cut at a word boundary, that a failed run leaves no file behind, and that damaging any single bit or cutting the file short is caught.
+
+The vector index, hybrid ranking and serving are not written yet.
 
 ## Getting the data
 
