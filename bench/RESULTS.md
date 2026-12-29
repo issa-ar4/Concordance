@@ -46,3 +46,22 @@ go run ./bench/latency -index wiki-index -queries queries.txt -record "Query lat
 WAND's mean latency is 0.07x the exhaustive path's (14.9x faster). Block-max WAND's is 0.99x plain WAND's (1.0x faster) and 15.1x faster than exhaustive.
 
 The step 13 run above was on the old varint postings (70.1 MB on this corpus); this one is on block-packed postings (56.9 MB). Plain WAND's mean went from 0.417 ms to 0.185 ms because skipping now jumps whole blocks. Block-max WAND scores 40% fewer documents than plain WAND but runs at about the same speed here, since block bounds on random-word documents sit close to the whole-segment bounds.
+
+## HNSW, synthetic vectors, 50,000 x 384
+
+- Date: 2026-12-29 20:28 UTC
+- Machine: linux/amd64, 4 CPUs, go1.24.7; one query at a time on one goroutine
+- Command: `go run ./bench/hnsw -synthetic -record HNSW, synthetic vectors, 50,000 x 384`
+- Vectors: synthetic, 50000 vectors of 384 numbers around 200 random centres
+- Index: M 16, ef construction 200; built in 80.8 s (619 vectors/s)
+- Exact search over every vector: mean 33683 µs, p99 39989 µs per query
+
+| ef | recall@10 | mean | p99 |
+|---|---|---|---|
+| 10 | 0.8592 | 219 µs | 416 µs |
+| 20 | 0.9680 | 272 µs | 523 µs |
+| 40 | 0.9970 | 362 µs | 734 µs |
+| 80 | 0.9998 | 509 µs | 1017 µs |
+| 160 | 1.0000 | 741 µs | 928 µs |
+| 320 | 1.0000 | 1683 µs | 2297 µs |
+

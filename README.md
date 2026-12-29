@@ -61,7 +61,16 @@ go run ./cmd/concordance vectors -in data/simplewiki.vec
 
 The script was tested on a three-article sample with `--model hashing`, a stand-in encoder that only needs Python's standard library and knows shared words but not meaning. The build machine can't download the real model, so the MiniLM run over Simple English Wikipedia is a local step, like the other Wikipedia runs. Tests check that Go reads the script's output and writes it back byte for byte, that rerunning the script reproduces the committed sample file, that the embedded text stops at the first blank line and is cut at a word boundary, that a failed run leaves no file behind, and that damaging any single bit or cutting the file short is caught.
 
-The vector index, hybrid ranking and serving are not written yet.
+- HNSW vector index: `vector.HNSW` is a hierarchical navigable small world graph, written from the 2018 paper. Each vector is a node on the bottom layer and on a random number of sparser layers above it, linked to up to 16 near neighbours per layer (32 on the bottom one). A search walks greedily down from the top layer, then on the bottom layer keeps the `ef` closest nodes found and keeps expanding them until nothing closer turns up; a bigger `ef` finds more of the true nearest neighbours for more work. Vectors are scaled to length 1, so scores are cosine similarities. Neighbours are chosen with the paper's heuristic, which spreads a node's links across directions instead of spending them all inside one cluster. Tests check recall@10 against exact search rising with `ef` (0.98 at 64, 1.00 at 256 on clustered test vectors), exact results on a small index, link limits and that every node can be reached from the entry point, identical results from the same seed, cosine scores worked out by hand, and searches running while vectors are still being added.
+
+```sh
+go run ./bench/hnsw -synthetic
+go run ./bench/hnsw -vectors data/simplewiki.vec    # the MiniLM vectors, once embedded
+```
+
+On 50,000 synthetic vectors of 384 numbers, an exact search over all of them takes 34 ms, and HNSW finds 99.7% of the true top 10 in 0.36 ms at `ef` 40 (96.8% in 0.27 ms at `ef` 20). Building the index took 81 seconds on one core. The synthetic vectors sit in tight clusters, which makes the search easier than real embeddings will; the run on the MiniLM vectors is the number to trust. The table is in [bench/RESULTS.md](bench/RESULTS.md).
+
+Saving and loading the graph, int8 quantization, hybrid ranking and serving are not written yet.
 
 ## Getting the data
 

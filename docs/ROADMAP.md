@@ -19,7 +19,7 @@ Milestones from docs/SPEC.md split into 26 steps, each sized for one run. A run 
 - [x] Step 13 · M5 · Latency benchmark harness, then WAND, with before/after numbers
 - [x] Step 14 · M5 · Block-max WAND with block-packed postings, with before/after numbers
 - [x] Step 15 · M6 · `scripts/embed.py` (sentence-transformers) and the vector file format; test on a small sample
-- [ ] Step 16 · M6 · HNSW insert and search with an ef parameter
+- [x] Step 16 · M6 · HNSW insert and search with an ef parameter
 - [ ] Step 17 · M6 · HNSW save/load and int8 scalar quantization, recall vs exact search tests
 - [ ] Step 18 · M6 · Hybrid reciprocal rank fusion with tunable weights
 - [ ] Step 19 · M6 · Natural Questions evaluation harness (Recall@10, MRR@10) and a hand-written query set
