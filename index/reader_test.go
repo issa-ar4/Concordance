@@ -2,8 +2,10 @@ package index
 
 import (
 	"bytes"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -213,5 +215,72 @@ func TestFailedMergeIsReportedAndIndexStaysWhole(t *testing.T) {
 	}
 	if len(segs) != 3 || len(segmentFiles(t, dir)) != 3 {
 		t.Fatalf("after a failed merge: %d segments listed, files %v", len(segs), segmentFiles(t, dir))
+	}
+}
+
+// A merge can retire a segment between a refresh reading the manifest and
+// opening the file. The refresh must notice the newer manifest and use it.
+func TestRefreshFollowsAManifestThatChangedUnderIt(t *testing.T) {
+	dir := t.TempDir()
+	w, err := OpenWriter(dir, WriterOptions{FlushDocs: 5, MergeFactor: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	addAll(t, w, randomDocs(10, 3), 0)
+	if err := w.Close(); err != nil {
+		t.Fatal(err)
+	}
+	m, err := readManifest(dir)
+	if err != nil || len(m.Segments) != 2 {
+		t.Fatalf("manifest %+v, %v", m, err)
+	}
+	old := m.Segments[1].Name
+	moved := "seg_999999" + segmentSuffix
+	r := &Reader{dir: dir, open: map[string]*segRef{}}
+	r.beforeOpen = func(string) {
+		r.beforeOpen = nil // once
+		b, err := os.ReadFile(filepath.Join(dir, old))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, moved), b, 0o644); err != nil {
+			t.Fatal(err)
+		}
+		m.Segments[1].Name = moved
+		js, _ := json.Marshal(m)
+		if err := os.WriteFile(filepath.Join(dir, ManifestName), js, 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Remove(filepath.Join(dir, old)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := r.Refresh(); err != nil {
+		t.Fatalf("refresh didn't recover from the retired segment: %v", err)
+	}
+	defer func() { _ = r.Close() }()
+	v := r.Acquire()
+	defer v.Release()
+	if _, ok := r.open[moved]; len(v.Segments) != 2 || !ok {
+		t.Fatalf("reader holds %d segments; renamed one open: %v", len(v.Segments), ok)
+	}
+}
+
+func TestRefreshReportsASegmentThatIsReallyMissing(t *testing.T) {
+	dir := t.TempDir()
+	w, err := OpenWriter(dir, WriterOptions{FlushDocs: 5, MergeFactor: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	addAll(t, w, randomDocs(5, 4), 0)
+	if err := w.Close(); err != nil {
+		t.Fatal(err)
+	}
+	m, _ := readManifest(dir)
+	if err := os.Remove(filepath.Join(dir, m.Segments[0].Name)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := OpenReader(dir); !errors.Is(err, fs.ErrNotExist) {
+		t.Fatalf("missing segment: %v", err)
 	}
 }

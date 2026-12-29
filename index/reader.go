@@ -3,6 +3,7 @@ package index
 import (
 	"errors"
 	"fmt"
+	"io/fs"
 	"path/filepath"
 	"sync"
 )
@@ -64,6 +65,9 @@ type Reader struct {
 	open    map[string]*segRef
 	current []*segRef
 	closed  bool
+	// beforeOpen, if set, runs before each new segment is opened. Tests use
+	// it to change the directory at that exact moment.
+	beforeOpen func(name string)
 }
 
 // OpenReader opens every live segment of the index in dir.
@@ -78,11 +82,48 @@ func OpenReader(dir string) (*Reader, error) {
 // Refresh reads the manifest again and switches to its segments, opening
 // new ones and reusing those already open. Views acquired earlier keep the
 // segments they had.
+//
+// A writer may publish a newer manifest and delete a segment the one just
+// read still listed, between the reading and the opening; that is how a
+// merge retires its inputs. So when a listed segment turns out to be gone,
+// Refresh reads the manifest again and, if it changed, starts over with the
+// new one. A missing segment that the latest manifest still lists is an
+// error.
 func (r *Reader) Refresh() error {
-	m, err := readManifest(r.dir)
-	if err != nil {
-		return err
+	const attempts = 10
+	for i := 1; ; i++ {
+		m, err := readManifest(r.dir)
+		if err != nil {
+			return err
+		}
+		err = r.install(m)
+		if err == nil || !errors.Is(err, fs.ErrNotExist) || i == attempts {
+			return err
+		}
+		again, rerr := readManifest(r.dir)
+		if rerr != nil {
+			return rerr
+		}
+		if sameSegments(m, again) {
+			return err
+		}
 	}
+}
+
+func sameSegments(a, b manifest) bool {
+	if len(a.Segments) != len(b.Segments) {
+		return false
+	}
+	for i := range a.Segments {
+		if a.Segments[i] != b.Segments[i] {
+			return false
+		}
+	}
+	return true
+}
+
+// install switches the reader to the segments m lists.
+func (r *Reader) install(m manifest) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if r.closed {
@@ -93,6 +134,9 @@ func (r *Reader) Refresh() error {
 	for _, s := range m.Segments {
 		ref, ok := r.open[s.Name]
 		if !ok {
+			if r.beforeOpen != nil {
+				r.beforeOpen(s.Name)
+			}
 			seg, err := OpenSegment(filepath.Join(r.dir, s.Name))
 			if err == nil && seg.Docs() != s.Docs {
 				_ = seg.Close()
