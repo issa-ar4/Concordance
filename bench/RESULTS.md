@@ -28,6 +28,20 @@ go run ./bench/latency -index wiki-index -queries queries.txt -record "Query lat
 ```
 
 `queries.txt` holds one query per line. This note can be deleted once the section is recorded.
+
+## Natural Questions evaluation, Simple English Wikipedia
+
+Not run yet. It needs the Simple English Wikipedia index and MiniLM vectors above, and the Natural Questions dev set, none of which the build machine can download:
+
+```sh
+go run ./cmd/concordance eval -index wiki-index -questions eval/testdata/simplewiki.tsv -record "Hand-written questions, Simple English Wikipedia"
+go run ./cmd/concordance eval -index wiki-index -questions nq-dev.jsonl.gz -prepare nq-questions.jsonl
+python scripts/embed.py --in nq-questions.jsonl --out nq-questions.vec
+go run ./cmd/concordance vectors -in simplewiki.vec -index simplewiki.hnsw
+go run ./cmd/concordance eval -index wiki-index -questions nq-dev.jsonl.gz -vectors simplewiki.hnsw -query-vectors nq-questions.vec -record "Natural Questions dev, Simple English Wikipedia"
+```
+
+This note can be deleted once the sections are recorded.
 ## Query latency, block-max WAND against WAND and exhaustive, synthetic corpus of 200,000 documents
 
 - Date: 2026-12-27 20:34 UTC

@@ -208,3 +208,68 @@ func TestSearchBooleanAndPhraseFromTheCommandLine(t *testing.T) {
 		}
 	}
 }
+
+func TestEvalOnTheMiniDump(t *testing.T) {
+	idx := buildFromMini(t)
+	results := filepath.Join(t.TempDir(), "RESULTS.md")
+	var out, errOut bytes.Buffer
+	args := []string{"eval", "-index", idx, "-questions", "testdata/mini_questions.tsv", "-record", "Mini", "-results", results}
+	if code := run(args, &out, &errOut); code != 0 {
+		t.Fatalf("exit %d: %s", code, errOut.String())
+	}
+	// Mercury (element) isn't in the mini dump, so three of four are scored,
+	// and BM25 finds all three at rank 1.
+	if !strings.Contains(errOut.String(), "4 questions, 3 with their article in the index, scoring 3") {
+		t.Fatalf("stderr %q", errOut.String())
+	}
+	if !strings.Contains(out.String(), "| bm25 | 3 | 1.0000 | 1.0000 |") {
+		t.Fatalf("stdout %q", out.String())
+	}
+	b, err := os.ReadFile(results)
+	if err != nil || !strings.Contains(string(b), "## Mini") {
+		t.Fatalf("results file: %q %v", b, err)
+	}
+
+	// -prepare writes one embed.py record per scored question, in order.
+	prep := filepath.Join(t.TempDir(), "questions.jsonl")
+	out.Reset()
+	errOut.Reset()
+	if code := run([]string{"eval", "-index", idx, "-questions", "testdata/mini_questions.tsv", "-prepare", prep}, &out, &errOut); code != 0 {
+		t.Fatalf("prepare exit %d: %s", code, errOut.String())
+	}
+	data, _ := os.ReadFile(prep)
+	lines := strings.Split(strings.TrimSpace(string(data)), "\n")
+	var first struct {
+		DocID int    `json:"doc_id"`
+		Title string `json:"title"`
+	}
+	if len(lines) != 3 || json.Unmarshal([]byte(lines[0]), &first) != nil || first.DocID != 0 || first.Title != "what is the closest planet to the sun" {
+		t.Fatalf("prepared records %q", data)
+	}
+
+	// Vectors that don't line up with the questions are refused.
+	vecFile := filepath.Join(t.TempDir(), "q.vec")
+	if err := os.WriteFile(vecFile, mustReadFile(t, "../../vector/testdata/mini.vec"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	hnsw := filepath.Join(t.TempDir(), "a.hnsw")
+	if code := run([]string{"vectors", "-in", "../../vector/testdata/mini.vec", "-index", hnsw}, &out, &errOut); code != 0 {
+		t.Fatal(errOut.String())
+	}
+	errOut.Reset()
+	if code := run([]string{"eval", "-index", idx, "-questions", "testdata/mini_questions.tsv", "-vectors", hnsw, "-query-vectors", vecFile}, &out, &errOut); code != 1 || !strings.Contains(errOut.String(), "doesn't come from -prepare") {
+		t.Fatalf("mismatched query vectors: exit %d, %q", code, errOut.String())
+	}
+	if code := run([]string{"eval", "-index", idx, "-questions", "testdata/mini_questions.tsv", "-vectors", hnsw}, &out, &errOut); code != 2 {
+		t.Fatalf("-vectors without -query-vectors: exit %d", code)
+	}
+}
+
+func mustReadFile(t *testing.T, path string) []byte {
+	t.Helper()
+	b, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return b
+}

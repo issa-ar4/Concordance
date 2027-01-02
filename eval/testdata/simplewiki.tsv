@@ -1,0 +1,29 @@
+# Hand-written questions for Simple English Wikipedia, each with the title of
+# the article that answers it. They are a sanity check, not a benchmark:
+# short, unambiguous and about well-known topics, so any working mode should
+# find most of them. A title the index doesn't hold is reported as missing.
+what is the closest planet to the sun	Mercury (planet)
+largest planet in the solar system	Jupiter
+who wrote romeo and juliet	William Shakespeare
+capital city of france	Paris
+largest ocean on earth	Pacific Ocean
+how do plants make food from sunlight	Photosynthesis
+what is the chemical symbol for gold	Gold
+longest river in africa	Nile
+who painted the mona lisa	Leonardo da Vinci
+what is the freezing point of water	Water
+first president of the united states	George Washington
+tallest mountain in the world	Mount Everest
+what language is spoken in brazil	Portuguese language
+who discovered penicillin	Alexander Fleming
+how many legs does a spider have	Spider
+what is the hardest natural material	Diamond
+when did world war two end	World War II
+what is the speed of light	Speed of light
+which animal is the largest mammal	Blue whale
+who developed the theory of relativity	Albert Einstein
+what is the currency of japan	Japanese yen
+where is the great barrier reef	Great Barrier Reef
+what organ pumps blood through the body	Heart
+how many continents are there	Continent
+who was the first person on the moon	Neil Armstrong

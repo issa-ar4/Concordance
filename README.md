@@ -64,6 +64,7 @@ The script was tested on a three-article sample with `--model hashing`, a stand-
 - HNSW vector index: `vector.HNSW` is a hierarchical navigable small world graph, written from the 2018 paper. Each vector is a node on the bottom layer and on a random number of sparser layers above it, linked to up to 16 near neighbours per layer (32 on the bottom one). A search walks greedily down from the top layer, then on the bottom layer keeps the `ef` closest nodes found and keeps expanding them until nothing closer turns up; a bigger `ef` finds more of the true nearest neighbours for more work. Vectors are scaled to length 1, so scores are cosine similarities. Neighbours are chosen with the paper's heuristic, which spreads a node's links across directions instead of spending them all inside one cluster. Tests check recall@10 against exact search rising with `ef` (0.98 at 64, 1.00 at 256 on clustered test vectors), exact results on a small index, link limits and that every node can be reached from the entry point, identical results from the same seed, cosine scores worked out by hand, and searches running while vectors are still being added.
 - Saving the index and int8 vectors: `vector.SaveHNSW` writes the whole graph, vectors and links, to one file with a CRC-32 at the end, through a temporary file that is synced and renamed into place, and `LoadHNSW` reads it back, checking that every link points at a real node on a layer that node is on. Loading takes a fraction of a second where building takes minutes. `Quantize` replaces the stored vectors with one signed byte per number, each dimension with its own range learned from the vectors, so they take a quarter of the memory; searches then score from the bytes directly, with the query's part of the arithmetic worked out once per query. `concordance vectors -in FILE -index OUT [-int8]` builds and saves an index. Tests check a saved index answers every query exactly as the original and takes new vectors after loading, an empty index round-trips, a flipped byte, a cut-off file, a bad header, a link to a node that doesn't exist and trailing bytes are all rejected, the quantizer is never off by more than half a step, and on 4,000 clustered 64-number vectors the int8 index finds 96% of the true top 10 at `ef` 100, against 97% for float vectors, in 25% of the memory.
 - Hybrid ranking: `hybrid.Fuse` blends result lists by reciprocal rank fusion, scoring each article by the sum of weight / (60 + rank) over the lists it is in. It uses ranks only, since BM25 scores and cosine similarities are on scales that don't add up, and `hybrid.Engine` runs a query in `bm25`, `vector` or `hybrid` mode, taking the top 100 of each list for fusion and reporting each hit's rank in both, with titles for vector-only hits looked up by article ID. The weights are tunable. With the usual constant of 60, though, a weight has to be very uneven to beat an article both lists agree on: three times the BM25 weight still doesn't lift BM25's first result over the article second in both lists. The query's vector comes from the same model as the articles', supplied by the caller. Tests work the scores out by hand, check ties go to the better best rank and then the lower ID, that weights and the constant move the order as the arithmetic says, and run all three modes on a small index where the vector list finds an article about felines that never says "cat".
+- Evaluation: `concordance eval` scores each mode on questions whose answering article is in the index. It reads Google's Natural Questions, which pair real search queries with the Wikipedia article a person judged to answer them (gzipped JSON lines, taking the title from `document_title` or from the article URL), or a hand-written `question<TAB>title` file. Titles are matched the way Wikipedia compares them: NFC, underscores as spaces and the first letter's case ignored. Each question has one right article, so it reports Recall@10, the share of questions whose article is in the top 10, and MRR@10, the mean of 1/rank with 0 below 10, and counts separately the questions whose article the index lacks, since Simple English Wikipedia lacks many of them. For the vector and hybrid modes, `-prepare` writes the questions in the format `scripts/embed.py` reads, so they are embedded by the same model as the articles, and the run then loads the article index and the question vectors. `eval/testdata/simplewiki.tsv` holds 25 hand-written questions on well-known topics, a sanity check any working mode should mostly pass. Tests check both readers (plain and gzipped, both URL forms, lines skipped for missing fields), title normalisation, the metrics worked out by hand on a four-article index where only the vector list can answer "king of the jungle", and the command end to end on the test dump.
 
 ```sh
 go run ./bench/hnsw -synthetic
@@ -72,7 +73,18 @@ go run ./bench/hnsw -vectors data/simplewiki.vec    # the MiniLM vectors, once e
 
 On 50,000 synthetic vectors of 384 numbers, an exact search over all of them takes 34 ms, and HNSW finds 99.7% of the true top 10 in 0.36 ms at `ef` 40 (96.8% in 0.27 ms at `ef` 20). Building the index took 81 seconds on one core. The synthetic vectors sit in tight clusters, which makes the search easier than real embeddings will; the run on the MiniLM vectors is the number to trust. The table is in [bench/RESULTS.md](bench/RESULTS.md).
 
-The Natural Questions evaluation and serving are not written yet.
+Serving is not written yet.
+
+
+```sh
+concordance eval -index wiki-index -questions eval/testdata/simplewiki.tsv
+concordance eval -index wiki-index -questions nq-dev.jsonl.gz -prepare nq-questions.jsonl
+python scripts/embed.py --in nq-questions.jsonl --out nq-questions.vec
+concordance vectors -in simplewiki.vec -index simplewiki.hnsw
+concordance eval -index wiki-index -questions nq-dev.jsonl.gz -vectors simplewiki.hnsw -query-vectors nq-questions.vec -record "Natural Questions dev, Simple English Wikipedia"
+```
+
+The scores need the Wikipedia index and the Natural Questions dev set, neither of which the build machine can download, so they are a local run, listed in [bench/RESULTS.md](bench/RESULTS.md). The spec asks that if hybrid doesn't beat BM25, this README says so and why; that waits for the numbers.
 
 ## Getting the data
 
@@ -101,6 +113,6 @@ golangci-lint run ./...   # optional locally; CI runs it on every push
 - [x] 3. First index: single segment, varint postings, BM25, CLI
 - [x] 4. Real index: segments, merging, mmap, phrases, query parser, snippets
 - [x] 5. Speed: WAND and block-max WAND
-- [ ] 6. Meaning-based search: embeddings, HNSW, hybrid fusion, Natural Questions eval
+- [x] 6. Meaning-based search: embeddings, HNSW, hybrid fusion, Natural Questions eval
 - [ ] 7. Serving: HTTP API, demo page, load generator
 - [ ] 8. Full English Wikipedia (run locally)

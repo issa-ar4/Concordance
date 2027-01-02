@@ -22,7 +22,7 @@ Milestones from docs/SPEC.md split into 26 steps, each sized for one run. A run 
 - [x] Step 16 · M6 · HNSW insert and search with an ef parameter
 - [x] Step 17 · M6 · HNSW save/load and int8 scalar quantization, recall vs exact search tests
 - [x] Step 18 · M6 · Hybrid reciprocal rank fusion with tunable weights
-- [ ] Step 19 · M6 · Natural Questions evaluation harness (Recall@10, MRR@10) and a hand-written query set
+- [x] Step 19 · M6 · Natural Questions evaluation harness (Recall@10, MRR@10) and a hand-written query set
 - [ ] Step 20 · M7 · HTTP server: `/search`, health and metrics endpoints
 - [ ] Step 21 · M7 · Static demo page
 - [ ] Step 22 · M7 · Load generator measuring p50, p95, p99 at several concurrency levels

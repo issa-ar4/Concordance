@@ -31,7 +31,8 @@ commands:
   ingest   turn a Wikipedia dump into one JSON record per article
   index    build a search index file from those records
   search   run a query against an index file
-  vectors  check a vector file from scripts/embed.py and summarise it
+  vectors  check a vector file from scripts/embed.py, and build an HNSW index of it
+  eval     score the search modes on Natural Questions or a hand-written set
 `
 
 // run is main without the process around it, so tests can call it.
@@ -47,6 +48,8 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return runIndex(args[1:], stdout, stderr)
 	case "search":
 		return runSearch(args[1:], stdout, stderr)
+	case "eval":
+		return runEval(args[1:], stdout, stderr)
 	case "vectors":
 		return runVectors(args[1:], stdout, stderr)
 	case "-h", "-help", "--help", "help":
