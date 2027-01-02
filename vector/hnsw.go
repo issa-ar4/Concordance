@@ -38,7 +38,9 @@ type HNSW struct {
 	rng     *rand.Rand
 	ids     []int64
 	byID    map[int64]int32
-	vecs    []float32 // dim numbers per node
+	vecs    []float32 // dim numbers per node, unless quantized
+	quant   *Quantizer
+	codes   []int8 // dim codes per node, once quantized
 	levels  []int
 	links   [][][]int32 // node -> layer -> neighbours
 	entry   int32
@@ -114,6 +116,39 @@ func (h *HNSW) Dim() int { return h.dim }
 
 func (h *HNSW) vec(n int32) []float32 { return h.vecs[int(n)*h.dim : int(n+1)*h.dim] }
 
+func (h *HNSW) code(n int32) []int8 { return h.codes[int(n)*h.dim : int(n+1)*h.dim] }
+
+// query is a unit vector prepared for scoring against stored nodes. For a
+// quantized index, the dot product with a node is
+// sum q[d] * (offset[d] + scale[d] * code[d]), which is base plus the dot
+// product of qs with the codes, so both are worked out once per query.
+type query struct {
+	v    []float32
+	qs   []float32
+	base float32
+}
+
+func (h *HNSW) prepare(v []float32) query {
+	if h.quant == nil {
+		return query{v: v}
+	}
+	qs := make([]float32, h.dim)
+	var base float32
+	for d, x := range v {
+		qs[d] = x * h.quant.Scale[d]
+		base += x * h.quant.Offset[d]
+	}
+	return query{v: v, qs: qs, base: base}
+}
+
+// nodeQuery is node n as a query, for distances between stored nodes.
+func (h *HNSW) nodeQuery(n int32) query {
+	if h.quant == nil {
+		return query{v: h.vec(n)}
+	}
+	return h.prepare(h.quant.Decode(h.code(n)))
+}
+
 func dot(a, b []float32) float32 {
 	var s float32
 	for i := range a {
@@ -136,7 +171,12 @@ func unit(v []float32) ([]float32, error) {
 	return out, nil
 }
 
-func (h *HNSW) dist(q []float32, n int32) float32 { return 1 - dot(q, h.vec(n)) }
+func (h *HNSW) dist(q query, n int32) float32 {
+	if h.quant == nil {
+		return 1 - dot(q.v, h.vec(n))
+	}
+	return 1 - (q.base + dotCodes(q.qs, h.code(n)))
+}
 
 func (h *HNSW) maxLinks(layer int) int {
 	if layer == 0 {
@@ -150,7 +190,7 @@ func (h *HNSW) Insert(id int64, v []float32) error {
 	if len(v) != h.dim {
 		return fmt.Errorf("vector: %d numbers, index holds %d", len(v), h.dim)
 	}
-	q, err := unit(v)
+	uv, err := unit(v)
 	if err != nil {
 		return fmt.Errorf("doc %d: %w", id, err)
 	}
@@ -163,7 +203,12 @@ func (h *HNSW) Insert(id int64, v []float32) error {
 	level := int(math.Floor(-math.Log(1-h.rng.Float64()) * h.mult))
 	h.ids = append(h.ids, id)
 	h.byID[id] = node
-	h.vecs = append(h.vecs, q...)
+	if h.quant != nil {
+		h.codes = append(h.codes, h.quant.Encode(uv)...)
+	} else {
+		h.vecs = append(h.vecs, uv...)
+	}
+	q := h.prepare(uv)
 	h.levels = append(h.levels, level)
 	h.links = append(h.links, make([][]int32, level+1))
 	if h.entry < 0 {
@@ -202,12 +247,12 @@ func (h *HNSW) link(a, b int32, d float32, layer int) {
 		return
 	}
 	cands := make([]candidate, len(list))
-	av := h.vec(a)
+	aq := h.nodeQuery(a)
 	for i, n := range list {
 		if n == b {
 			cands[i] = candidate{n, d}
 		} else {
-			cands[i] = candidate{n, 1 - dot(av, h.vec(n))}
+			cands[i] = candidate{n, h.dist(aq, n)}
 		}
 	}
 	sort.Slice(cands, func(i, j int) bool { return cands[i].less(cands[j]) })
@@ -230,10 +275,10 @@ func (h *HNSW) selectNeighbours(cands []candidate, m int) []candidate {
 		if len(kept) == m {
 			break
 		}
-		cv := h.vec(c.node)
+		cq := h.nodeQuery(c.node)
 		ok := true
 		for _, k := range kept {
-			if 1-dot(cv, h.vec(k.node)) < c.dist {
+			if h.dist(cq, k.node) < c.dist {
 				ok = false
 				break
 			}
@@ -255,7 +300,7 @@ func (h *HNSW) selectNeighbours(cands []candidate, m int) []candidate {
 
 // greedy walks from ep to the closest node it can reach on one layer by
 // always moving to a closer neighbour.
-func (h *HNSW) greedy(q []float32, ep int32, layer int) int32 {
+func (h *HNSW) greedy(q query, ep int32, layer int) int32 {
 	best, bestD := ep, h.dist(q, ep)
 	for changed := true; changed; {
 		changed = false
@@ -271,7 +316,7 @@ func (h *HNSW) greedy(q []float32, ep int32, layer int) int32 {
 // searchLayer is the paper's Algorithm 2: best-first search on one layer
 // from the entry points, keeping the ef closest nodes found. It returns
 // them closest first.
-func (h *HNSW) searchLayer(q []float32, eps []candidate, ef, layer int, vis *visitSet) []candidate {
+func (h *HNSW) searchLayer(q query, eps []candidate, ef, layer int, vis *visitSet) []candidate {
 	vis.reset(len(h.ids))
 	frontier := &minHeap{}
 	found := &maxHeap{}
@@ -328,13 +373,14 @@ func (h *HNSW) Search(q []float32, k, ef int) ([]Result, error) {
 	if h.entry < 0 {
 		return nil, nil
 	}
+	pq := h.prepare(uq)
 	ep := h.entry
 	for layer := h.maxTier; layer > 0; layer-- {
-		ep = h.greedy(uq, ep, layer)
+		ep = h.greedy(pq, ep, layer)
 	}
 	vis := h.getVisited()
 	defer h.putVisited(vis)
-	found := h.searchLayer(uq, []candidate{{ep, h.dist(uq, ep)}}, ef, 0, vis)
+	found := h.searchLayer(pq, []candidate{{ep, h.dist(pq, ep)}}, ef, 0, vis)
 	if len(found) > k {
 		found = found[:k]
 	}
@@ -353,9 +399,10 @@ func (h *HNSW) Exact(q []float32, k int) ([]Result, error) {
 	}
 	h.mu.RLock()
 	defer h.mu.RUnlock()
+	pq := h.prepare(uq)
 	all := make([]candidate, len(h.ids))
 	for i := range all {
-		all[i] = candidate{int32(i), h.dist(uq, int32(i))}
+		all[i] = candidate{int32(i), h.dist(pq, int32(i))}
 	}
 	sort.Slice(all, func(i, j int) bool { return all[i].less(all[j]) })
 	if len(all) > k {
