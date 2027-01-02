@@ -3,6 +3,7 @@ package search
 import (
 	"fmt"
 	"sort"
+	"sync"
 
 	"github.com/issa-ar4/concordance/analysis"
 	"github.com/issa-ar4/concordance/index"
@@ -40,6 +41,9 @@ type Searcher struct {
 	PlainWAND bool
 
 	bounds bounds
+
+	byIDOnce sync.Once
+	byID     map[uint64]uint32 // article ID -> document number
 }
 
 // NewSearcher uses the default analyzer and BM25 settings, the same
@@ -239,4 +243,25 @@ func (s *Searcher) results(hits []Hit, bases []uint32) []Result {
 		out[i] = Result{Doc: h.Doc, ID: x.ID(local), Title: st.Title, URL: st.URL, Score: h.Score, text: st.Text}
 	}
 	return out
+}
+
+// Lookup returns what to show for the article with this ID, with a zero
+// score, for results that came from somewhere other than this searcher,
+// such as the vector index. The ID map is built on first use.
+func (s *Searcher) Lookup(id uint64) (Result, bool) {
+	s.byIDOnce.Do(func() {
+		s.byID = map[uint64]uint32{}
+		var base uint32
+		for _, x := range s.Segments {
+			for d := 0; d < x.Docs(); d++ {
+				s.byID[x.ID(uint32(d))] = base + uint32(d)
+			}
+			base += uint32(x.Docs())
+		}
+	})
+	doc, ok := s.byID[id]
+	if !ok {
+		return Result{}, false
+	}
+	return s.results([]Hit{{Doc: doc}}, s.stats().bases)[0], true
 }
